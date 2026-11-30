@@ -19,9 +19,9 @@ The package has two library products:
 ## Requirements
 
 The package's link floor is iOS 18 / macOS 15 (swift-mls's floor). Both
-products use CryptoKit's ML-KEM-768, so their provider and session types
-(`MLKEM768KEM`, `TwoMLSSession`, `Invitation` and the rest of the session API)
-are `@available(iOS 26, macOS 26)`.
+products use CryptoKit's ML-KEM-768, so the types that reach it
+(`MLKEM768KEM`, `TwoMLSSession`, `Invitation` and the like) are
+`@available(iOS 26, macOS 26)`.
 
 ## Cipher suite
 

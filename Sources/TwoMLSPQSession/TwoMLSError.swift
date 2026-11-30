@@ -148,7 +148,8 @@ public enum TwoMLSError: Error, Sendable, Equatable {
 	/// processed.
 	case staleFrame
 	/// `CTSeal.open` failed to recover `S` — a bounds-checked `wireCT` decode
-	/// failure, or the AEAD open itself. The AEAD open is the explicit reject
+	/// failure, an `enc` that is not an ML-KEM-768 ciphertext's length, or the
+	/// AEAD open itself. The AEAD open is the explicit reject
 	/// for a stale/misdirected CT: ML-KEM decapsulation alone never throws on a
 	/// mismatched ciphertext, it just returns the wrong bytes. Also
 	/// `Invitation.openInitial`'s HPKE-open failure, same reasoning: a wrong
