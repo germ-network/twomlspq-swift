@@ -13,8 +13,8 @@ The package has two library products:
   unchanged.
 - **`TwoMLSPQSession`** — the Two-MLS-PQ session layer: establishment and
   invitations, the §A.3 PQ bootstrap, the §A.4 PQ ratchet and §A.5 re-key (both
-  self-driven), header encryption and the §A.1 envelope, persistence and restore, and
-  migration from the deployed Rust engine.
+  self-driven), header encryption and the §A.1 envelope, persistence and
+  restore, and migration from the deployed Rust engine.
 
 ## Requirements
 
