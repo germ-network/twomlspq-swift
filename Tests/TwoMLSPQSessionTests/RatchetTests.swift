@@ -262,6 +262,29 @@ import TwoMLSPQCrypto
 
 	// MARK: - Responder gating and atomicity
 
+	/// The state a refused or failed `pqRatchetRespond` must leave untouched.
+	@available(iOS 26, macOS 26, *)
+	private struct RespondSnapshot {
+		let recv: GroupEntry
+		let send: GroupEntry
+		let stateSeq: UInt64
+
+		init(_ session: TwoMLSSession) throws {
+			recv = try #require(session.recvGroup).makeGroupEntry(kind: .checkpoint)
+			send = try #require(session.sendGroup).makeGroupEntry(kind: .checkpoint)
+			stateSeq = session.stateSeq
+		}
+
+		func expectUnchanged(_ session: TwoMLSSession) throws {
+			let now = try RespondSnapshot(session)
+			#expect(now.recv == recv)
+			#expect(now.send == send)
+			#expect(now.stateSeq == stateSeq)
+			#expect(session.pqInflight == nil)
+			#expect(session.pendingSideBand == nil)
+		}
+	}
+
 	/// A responder that owes its establishment envelope refuses a valid `0x17`
 	/// EK with `.establishmentEnvelopeRequired` before decrypting it:
 	/// `recvGroup`, `sendGroup`, `pqInflight` and `pendingSideBand` are
@@ -274,20 +297,12 @@ import TwoMLSPQCrypto
 		let ekFrame = try #require(bob.pqPendingOutbound())
 
 		alice.owesEstablishmentEnvelope = true
-		let recvBefore = try #require(alice.recvGroup).makeGroupEntry(kind: .checkpoint)
-		let sendBefore = try #require(alice.sendGroup).makeGroupEntry(kind: .checkpoint)
+		let snapshot = try RespondSnapshot(alice)
 
 		#expect(throws: TwoMLSError.establishmentEnvelopeRequired) {
 			try alice.pqRatchetRespond(ekFrame)
 		}
-		#expect(
-			try #require(alice.recvGroup).makeGroupEntry(kind: .checkpoint)
-				== recvBefore)
-		#expect(
-			try #require(alice.sendGroup).makeGroupEntry(kind: .checkpoint)
-				== sendBefore)
-		#expect(alice.pqInflight == nil)
-		#expect(alice.pendingSideBand == nil)
+		try snapshot.expectUnchanged(alice)
 
 		alice.owesEstablishmentEnvelope = false
 		let ctFrame = try alice.pqRatchetRespond(ekFrame).frame
@@ -300,20 +315,51 @@ import TwoMLSPQCrypto
 	/// are unchanged. Once the key is back, the same EK is answered and the
 	/// round binds.
 	@available(iOS 26, macOS 26, *)
-	@Test(.disabled("pending")) func ratchetRespondFailureAfterDecryptWritesNothingBack() throws
-	{}
+	@Test func ratchetRespondFailureAfterDecryptWritesNothingBack() throws {
+		var (alice, bob) = try Self.fullyEstablishedTurnOnBob()
+		_ = try bob.prepareToEncrypt()
+		_ = try bob.encrypt(Data("m".utf8))
+		let ekFrame = try #require(bob.pqPendingOutbound())
+
+		let signingKey = try #require(alice.leafKeys.sendClassical.current)
+		alice.leafKeys.sendClassical.current = nil
+		let snapshot = try RespondSnapshot(alice)
+
+		#expect(throws: TwoMLSError.credentialUnknown) {
+			try alice.pqRatchetRespond(ekFrame)
+		}
+		try snapshot.expectUnchanged(alice)
+
+		alice.leafKeys.sendClassical.current = signingKey
+		let ctFrame = try alice.pqRatchetRespond(ekFrame).frame
+		_ = try bob.pqRatchetBind(ctFrame)
+	}
 
 	// `TwoMLSSessionTestHooks` is `#if DEBUG` in Sources, so this test must be
 	// too, or `swift test -c release` fails to build.
 	#if DEBUG
-		/// A fault injected after every throwing step of `pqRatchetRespond` and
-		/// just before its write-back leaves `recvGroup`, `sendGroup`,
+		/// A fault injected just before `pqRatchetRespond`'s write-back, after
+		/// every throwing step that precedes it, leaves `recvGroup`, `sendGroup`,
 		/// `pqInflight`, `pendingSideBand` and `stateSeq` unchanged, and a
 		/// retry of the same EK then succeeds.
 		@available(iOS 26, macOS 26, *)
-		@Test(.disabled("pending"))
-		func ratchetRespondFaultBeforeWriteBackLeavesStateUntouched()
-			throws
-		{}
+		@Test func ratchetRespondFaultBeforeWriteBackLeavesStateUntouched() throws {
+			var (alice, bob) = try Self.fullyEstablishedTurnOnBob()
+			_ = try bob.prepareToEncrypt()
+			_ = try bob.encrypt(Data("m".utf8))
+			let ekFrame = try #require(bob.pqPendingOutbound())
+			let snapshot = try RespondSnapshot(alice)
+
+			try TwoMLSSessionTestHooks.withIsolatedFaults {
+				TwoMLSSessionTestHooks.armFault("pqRatchetRespond.beforeWriteBack")
+				#expect(throws: InjectedTestFault.self) {
+					try alice.pqRatchetRespond(ekFrame)
+				}
+			}
+			try snapshot.expectUnchanged(alice)
+
+			let ctFrame = try alice.pqRatchetRespond(ekFrame).frame
+			_ = try bob.pqRatchetBind(ctFrame)
+		}
 	#endif
 }
