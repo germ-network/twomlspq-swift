@@ -25,7 +25,9 @@ NDK_ZIP_URL="https://dl.google.com/android/repository/android-ndk-r30-linux.zip"
 
 SWIFT_HOST_SHA256="69f7b2b4dbce6090b6c92194b71149a057e16269093b5a9dded38afc4a05094e"
 SWIFT_SIGNING_KEY_FPR="52BB7E3DE28A71BE22EC05FFEF80A866B47A981F"
-SWIFT_SIGNING_KEY_URL="https://swift.org/keys/release-key-swift-6.x.asc"
+# Vendored from https://www.swift.org/keys/release-key-swift-6.x.asc: swift.org
+# serves CI runners something other than the key.
+SWIFT_SIGNING_KEY_FILE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/swift-release-key-6.x.asc"
 NDK_SHA1="5107f898313790e449e87eee2183d9a20602dee9"
 NDK_SHA256="753611f410d002cfcd3f3dc2ef49aad532089d3180b436c060a90bf0fcb64df2"
 
@@ -62,10 +64,9 @@ else
     tarball="$work/swift-host.tar.gz"
     curl -fsSL -o "$tarball" "$SWIFT_HOST_URL"
     curl -fsSL -o "$tarball.sig" "$SWIFT_HOST_URL.sig"
-    curl -fsSL -o "$work/swift-key.asc" "$SWIFT_SIGNING_KEY_URL"
     export GNUPGHOME="$work/gnupg"
     mkdir -m 700 "$GNUPGHOME"
-    gpg --batch --quiet --import "$work/swift-key.asc" ||
+    gpg --batch --quiet --import "$SWIFT_SIGNING_KEY_FILE" ||
         fail "swift signing key: import failed"
     gpg_rc=0
     gpg_status="$(gpg --batch --status-fd 1 --verify "$tarball.sig" "$tarball" 2>/dev/null)" || gpg_rc=$?
