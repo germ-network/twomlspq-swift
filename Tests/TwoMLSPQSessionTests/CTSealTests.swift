@@ -143,4 +143,12 @@ import TwoMLSPQCrypto
 				aead: aead)
 		}
 	}
+
+	/// A `wireCT` whose length prefix is consistent but whose `enc` is not an
+	/// ML-KEM-768 ciphertext's length is rejected as `.decryptionFailed`,
+	/// never as an error from the KEM layer, on every platform's ML-KEM
+	/// backend.
+	@available(iOS 26, macOS 26, *)
+	@Test(.disabled("pending"), arguments: [0, 1, 1087, 1089, 2176])
+	func wrongLengthEncThrowsDecryptionFailed(encLength: Int) throws {}
 }

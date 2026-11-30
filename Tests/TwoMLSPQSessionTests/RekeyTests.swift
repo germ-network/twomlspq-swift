@@ -560,4 +560,11 @@ import TwoMLSPQCrypto
 		#expect(alice.lastSendPQExported == sendGroupAEpochBefore)
 		#expect(alice.owedBind != nil)
 	}
+
+	/// A committer that owes its establishment envelope refuses a valid
+	/// `0x1B` Upd′ with `.establishmentEnvelopeRequired` before consuming
+	/// anything: `sendGroup`, `recvGroup`, `pqInflight` and `pendingSideBand`
+	/// are unchanged, and the same Upd′ is answered once nothing is owed.
+	@available(iOS 26, macOS 26, *)
+	@Test(.disabled("pending")) func rekeyRespondWhileOwedConsumesNothing() throws {}
 }

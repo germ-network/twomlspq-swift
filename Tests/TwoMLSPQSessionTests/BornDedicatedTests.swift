@@ -1105,4 +1105,12 @@ import Testing
 		]
 		#expect(Set(keys).count == keys.count)
 	}
+
+	/// A born-dedicated acceptor that still owes its signed establishment
+	/// envelope refuses both side-band respond doors (`pqRatchetRespond`,
+	/// `pqRekeyRespond`) with `.establishmentEnvelopeRequired`, whatever the
+	/// inbound frame, so it can never emit a sealed `0x19`/`0x1D` before
+	/// install.
+	@available(iOS 26, macOS 26, *)
+	@Test(.disabled("pending")) func sideBandRespondDoorsClosedWhileOwed() throws {}
 }

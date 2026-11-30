@@ -259,4 +259,36 @@ import TwoMLSPQCrypto
 		let secondEK = try #require(bob.pqPendingOutbound())
 		#expect(alice.openOrRaw(secondEK) == alice.openOrRaw(firstEK))
 	}
+
+	// MARK: - Responder gating and atomicity
+
+	/// A responder that owes its establishment envelope refuses a valid `0x17`
+	/// EK with `.establishmentEnvelopeRequired` before decrypting it:
+	/// `recvGroup`, `sendGroup`, `pqInflight` and `pendingSideBand` are
+	/// unchanged, and the same EK is answered once nothing is owed.
+	@available(iOS 26, macOS 26, *)
+	@Test(.disabled("pending")) func ratchetRespondWhileOwedConsumesNothing() throws {}
+
+	/// A `pqRatchetRespond` that throws after decrypting the EK, here because
+	/// the send-classical signing key is unavailable, writes nothing back:
+	/// `recvGroup`, `sendGroup`, `pqInflight`, `pendingSideBand` and `stateSeq`
+	/// are unchanged. Once the key is back, the same EK is answered and the
+	/// round binds.
+	@available(iOS 26, macOS 26, *)
+	@Test(.disabled("pending")) func ratchetRespondFailureAfterDecryptWritesNothingBack() throws
+	{}
+
+	// `TwoMLSSessionTestHooks` is `#if DEBUG` in Sources, so this test must be
+	// too, or `swift test -c release` fails to build.
+	#if DEBUG
+		/// A fault injected after every throwing step of `pqRatchetRespond` and
+		/// just before its write-back leaves `recvGroup`, `sendGroup`,
+		/// `pqInflight`, `pendingSideBand` and `stateSeq` unchanged, and a
+		/// retry of the same EK then succeeds.
+		@available(iOS 26, macOS 26, *)
+		@Test(.disabled("pending"))
+		func ratchetRespondFaultBeforeWriteBackLeavesStateUntouched()
+			throws
+		{}
+	#endif
 }
