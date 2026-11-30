@@ -78,10 +78,12 @@ enum CTSeal {
 		return (s, wireCT)
 	}
 
-	/// Recover `S` from a peer's `wireCT`. The AEAD open is the explicit reject:
-	/// ML-KEM decapsulation never throws on a stale/misdirected `enc` (it always
-	/// returns *some* 32 bytes), so a wrong `enc`/`ctSealPSK` only ever surfaces
-	/// here, at the AEAD.
+	/// Recover `S` from a peer's `wireCT`. A wrong-length `enc` is rejected up
+	/// front as `.decryptionFailed`, since the KEM backends throw
+	/// backend-specific errors on one. For a
+	/// correctly sized `enc`, ML-KEM decapsulation never throws on a
+	/// stale/misdirected value (it returns *some* 32 bytes), so a wrong
+	/// `enc`/`ctSealPSK` surfaces at the AEAD open.
 	static func open(
 		wireCT: Data, secretKey: MLS.HpkeSecretKey, ctSealPSK: SecretBytes,
 		aead: any MLS.CipherSuiteProvider
@@ -94,6 +96,9 @@ enum CTSeal {
 		let b3 = Int(wireCT[wireCT.index(index, offsetBy: 3)])
 		let encLength = b0 | (b1 << 8) | (b2 << 16) | (b3 << 24)
 		index = wireCT.index(index, offsetBy: 4)
+		guard encLength == MLKEM768KEM.ciphertextByteCount else {
+			throw TwoMLSError.decryptionFailed
+		}
 		guard wireCT.distance(from: index, to: wireCT.endIndex) >= encLength else {
 			throw TwoMLSError.decryptionFailed
 		}
@@ -104,10 +109,11 @@ enum CTSeal {
 		let kemSS = try MLKEM768KEM.decapsulate(enc, secretKey: secretKey)
 		let key = try ctSealKey(kemSS: kemSS, ctSealPSK: ctSealPSK, aead: aead)
 		let nonce = Data(count: aead.aeadNonceSize)
-		// The AEAD open is the explicit reject (ML-KEM decapsulation never
-		// errors on a stale/misdirected `enc`); a failure here is a non-fatal
-		// leg reject, surfaced as `.decryptionFailed` rather than a raw `MLS.*`
-		// crypto error, so a caller can distinguish it from a fault.
+		// The AEAD open is the explicit reject (decapsulation of a correctly
+		// sized `enc` never errors on a stale/misdirected value); a failure
+		// here is a non-fatal leg reject, surfaced as `.decryptionFailed` rather
+		// than a raw `MLS.*` crypto error, so a caller can distinguish it from a
+		// fault.
 		let opened: Data
 		do {
 			opened = try aead.aeadOpen(

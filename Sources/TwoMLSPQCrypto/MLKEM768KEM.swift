@@ -35,11 +35,13 @@ public enum MLKEM768KEM {
 		return (sharedSecret, encapsulation.encapsulated)
 	}
 
-	/// Decapsulate `enc` with `secretKey`. ML-KEM decapsulation never throws on
-	/// a mismatched/garbled `enc` — it always returns *some* 32-byte value, just
+	/// Decapsulate `enc` with `secretKey`. For an `enc` of
+	/// `ciphertextByteCount` bytes, ML-KEM decapsulation never throws on a
+	/// mismatched/garbled value — it always returns *some* 32-byte value, just
 	/// not the sender's shared secret. Callers relying on this as an
 	/// authenticator (e.g. `CTSeal.open`'s AEAD) must not treat a return here as
-	/// proof of anything.
+	/// proof of anything. An `enc` of any other length throws a backend-specific
+	/// error; check the length first to report it uniformly.
 	public static func decapsulate(_ enc: Data, secretKey: MLS.HpkeSecretKey) throws
 		-> SecretBytes
 	{

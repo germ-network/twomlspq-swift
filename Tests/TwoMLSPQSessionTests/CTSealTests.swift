@@ -149,6 +149,22 @@ import TwoMLSPQCrypto
 	/// never as an error from the KEM layer, on every platform's ML-KEM
 	/// backend.
 	@available(iOS 26, macOS 26, *)
-	@Test(.disabled("pending"), arguments: [0, 1, 1087, 1089, 2176])
-	func wrongLengthEncThrowsDecryptionFailed(encLength: Int) throws {}
+	@Test(arguments: [0, 1, 1087, 1089, 2176])
+	func wrongLengthEncThrowsDecryptionFailed(encLength: Int) throws {
+		let (secretKey, ek) = try MLKEM768KEM.generateEphemeral()
+		let ctSealPSK = try SecretBytes(bytes: Data(repeating: 0xAB, count: 32))
+		let aead = SessionTestSupport.classicalProvider
+
+		let (_, real) = try CTSeal.seal(ek: ek, ctSealPSK: ctSealPSK, aead: aead)
+		let sealedTail = real.dropFirst(4 + MLKEM768KEM.ciphertextByteCount)
+		var wireCT = Data()
+		Frames.pushSection(Data(repeating: 0x42, count: encLength), into: &wireCT)
+		wireCT.append(sealedTail)
+
+		#expect(throws: TwoMLSError.decryptionFailed) {
+			try CTSeal.open(
+				wireCT: wireCT, secretKey: secretKey, ctSealPSK: ctSealPSK,
+				aead: aead)
+		}
+	}
 }

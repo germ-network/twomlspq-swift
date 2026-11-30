@@ -41,6 +41,7 @@ import Testing
 		#expect(ek.count == 1184)
 		let (sharedSecret, enc) = try MLKEM768KEM.encapsulate(to: ek)
 		#expect(enc.count == 1088)
+		#expect(enc.count == MLKEM768KEM.ciphertextByteCount)
 		#expect(rawBytes(sharedSecret).count == 32)
 		let recovered = try MLKEM768KEM.decapsulate(enc, secretKey: secretKey)
 		#expect(rawBytes(recovered).count == 32)
