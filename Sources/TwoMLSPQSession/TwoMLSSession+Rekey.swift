@@ -157,6 +157,8 @@ extension TwoMLSSession {
 	/// commit lands: a throw above that discards the local
 	/// `recv`/`send` copies untouched.
 	public mutating func pqRekeyRespond(_ inbound: Data) throws -> SideBandResult {
+		// The non-emittable gate.
+		try ensureEstablishmentDelegated()
 		guard !pqTurnMine, pqInflight == nil, owedBind == nil else {
 			throw TwoMLSError.sessionNotReady
 		}

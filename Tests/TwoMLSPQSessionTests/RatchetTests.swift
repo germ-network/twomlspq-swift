@@ -267,7 +267,32 @@ import TwoMLSPQCrypto
 	/// `recvGroup`, `sendGroup`, `pqInflight` and `pendingSideBand` are
 	/// unchanged, and the same EK is answered once nothing is owed.
 	@available(iOS 26, macOS 26, *)
-	@Test(.disabled("pending")) func ratchetRespondWhileOwedConsumesNothing() throws {}
+	@Test func ratchetRespondWhileOwedConsumesNothing() throws {
+		var (alice, bob) = try Self.fullyEstablishedTurnOnBob()
+		_ = try bob.prepareToEncrypt()
+		_ = try bob.encrypt(Data("m".utf8))
+		let ekFrame = try #require(bob.pqPendingOutbound())
+
+		alice.owesEstablishmentEnvelope = true
+		let recvBefore = try #require(alice.recvGroup).makeGroupEntry(kind: .checkpoint)
+		let sendBefore = try #require(alice.sendGroup).makeGroupEntry(kind: .checkpoint)
+
+		#expect(throws: TwoMLSError.establishmentEnvelopeRequired) {
+			try alice.pqRatchetRespond(ekFrame)
+		}
+		#expect(
+			try #require(alice.recvGroup).makeGroupEntry(kind: .checkpoint)
+				== recvBefore)
+		#expect(
+			try #require(alice.sendGroup).makeGroupEntry(kind: .checkpoint)
+				== sendBefore)
+		#expect(alice.pqInflight == nil)
+		#expect(alice.pendingSideBand == nil)
+
+		alice.owesEstablishmentEnvelope = false
+		let ctFrame = try alice.pqRatchetRespond(ekFrame).frame
+		_ = try bob.pqRatchetBind(ctFrame)
+	}
 
 	/// A `pqRatchetRespond` that throws after decrypting the EK, here because
 	/// the send-classical signing key is unavailable, writes nothing back:

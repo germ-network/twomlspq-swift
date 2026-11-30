@@ -63,6 +63,8 @@ extension TwoMLSSession {
 	/// the `0x19` CT on my OWN `sendGroup.classical` — not the mirror the EK
 	/// arrived in, which may hold an uncommitted proposal of my own.
 	public mutating func pqRatchetRespond(_ inbound: Data) throws -> SideBandResult {
+		// The non-emittable gate.
+		try ensureEstablishmentDelegated()
 		// Entry: the peer's `0x17` EK leg arrives header-sealed.
 		let frame = openOrRaw(inbound)
 		let (tag, messageBytes) = try Frames.decodePQLeg(frame)
