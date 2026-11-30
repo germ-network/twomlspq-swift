@@ -3,22 +3,25 @@
 Swift-native **Two-MLS-PQ** (post-quantum MLS) built on
 [swift-mls](https://github.com/germ-network/swift-mls).
 
-The first piece is the **`0xFDEA` ML-KEM-768 cipher-suite provider** — a
-conformer to swift-mls's `MLS.CipherSuiteProvider` for the private-range suite
-`MLS_128_ML_KEM_768_AES128GCM_SHA256_Ed25519`. It supplies the ML-KEM-768 KEM
-and RFC 9180 base-mode HPKE over it, and reuses swift-mls suite-1's symmetric
-stack (HKDF-SHA256 / AES-128-GCM / SHA-256 / Ed25519) unchanged.
+The package has two library products:
 
-The APQ combiner, the post-quantum ratchet, and the session layer will land
-here next, as the Rust implementation is retired. (This introduction and "Not
-yet ported" below lag the code.)
+- **`TwoMLSPQCrypto`** — the **`0xFDEA` ML-KEM-768 cipher-suite provider**, a
+  conformer to swift-mls's `MLS.CipherSuiteProvider` for the private-range
+  suite `MLS_128_ML_KEM_768_AES128GCM_SHA256_Ed25519`. It supplies the
+  ML-KEM-768 KEM and RFC 9180 base-mode HPKE over it, and reuses swift-mls
+  suite-1's symmetric stack (HKDF-SHA256 / AES-128-GCM / SHA-256 / Ed25519)
+  unchanged.
+- **`TwoMLSPQSession`** — the Two-MLS-PQ session layer: establishment and
+  invitations, the §A.3 PQ bootstrap, the §A.4 PQ ratchet and §A.5 re-key (both
+  self-driven), header encryption and the §A.1 envelope, persistence and restore, and
+  migration from the deployed Rust engine.
 
 ## Requirements
 
-The provider uses Apple CryptoKit's ML-KEM-768, so its types are
-`@available(iOS 26, macOS 26)`. The package's link floor is iOS 17 / macOS 14
-(swift-mls's floor); the OS-26 requirement applies only when calling the
-provider.
+The package's link floor is iOS 18 / macOS 15 (swift-mls's floor). Both
+products use CryptoKit's ML-KEM-768, so their provider and session types
+(`MLKEM768KEM`, `TwoMLSSession`, `Invitation` and the rest of the session API)
+are `@available(iOS 26, macOS 26)`.
 
 ## Cipher suite
 
@@ -65,17 +68,6 @@ this welcome, a replayed proof of a victim's id still matches an attacker's own
 welcome under that id. The bare envelope shape carries no authentication of its
 own; accept it only from an authenticated transport. Passing `nil` trusts an id
 the sender chose.
-
-## Not yet ported
-
-The following pieces of the Rust reference have not landed in this port yet:
-
-- **Header encryption / §A.1 envelope** — frames are not yet header-encrypted,
-  so Rust↔Swift interop is not yet possible.
-- **Persistence / archive** — no durable session storage yet.
-- **Invitation dedup ledger** — replayed invitations are not yet deduplicated.
-- **The GCE ban / rule 8 on receive** — not yet enforced on the receive path.
-- **§A.5 self-drive** — the initiator does not yet auto-drive a re-key round.
 
 ## License
 
