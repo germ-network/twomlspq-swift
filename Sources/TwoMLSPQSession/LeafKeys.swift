@@ -234,9 +234,10 @@ extension TwoMLSSession {
 			guard leafKeys.recvPQ.pending.isEmpty else {
 				throw TwoMLSError.archiveInvalid
 			}
-			// The torn state (Bootstrap.swift: `bootstrapKPSecret` cleared
-			// before the throwing export) accepts any key here — there is
-			// no longer a KP′ to compare against.
+			// An archive persisted by an earlier version may hold
+			// `recvGroup.pq == nil` with `bootstrapKPSecret` already cleared
+			// (the join's bind failed after the KP′ secret was dropped), so any
+			// key is accepted here.
 			if let bootstrapKPSecret {
 				guard
 					leafKeys.recvPQ.current?.signatureKey

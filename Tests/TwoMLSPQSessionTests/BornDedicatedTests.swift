@@ -4,6 +4,7 @@ import MLSCombiner
 import MLSCrypto
 import MLSProfileRFC9420
 import Testing
+import TwoMLSPQCrypto
 
 @testable import TwoMLSPQSession
 
@@ -1126,5 +1127,30 @@ import Testing
 		#expect(throws: TwoMLSError.establishmentEnvelopeRequired) {
 			try bob.pqRekeyRespond(Data([0x1B]))
 		}
+	}
+
+	/// A real `0x17` EK leg, minted by the initiator on its own send group,
+	/// is refused by a freshly born-dedicated acceptor that still owes its
+	/// establishment envelope — the gate holds for a frame that would
+	/// otherwise decrypt, not only for a malformed one.
+	@available(iOS 26, macOS 26, *)
+	@Test func nativeEKLegRefusedWhileEnvelopeOwed() throws {
+		var (alice, bob, _, _, _) = try SessionTestSupport.establishedDedicated()
+		#expect(bob.owesEstablishmentEnvelope)
+
+		let ek = try MLKEM768KEM.generateEphemeral().ek
+		let leg = try SessionTestSupport.mintPQLeg(
+			from: &alice, tag: Frames.pqEKTag, payload: ek)
+
+		// Positive control: with the owed state cleared, the same leg is
+		// answered, so the refusal below is the gate and not a bad leg.
+		var control = bob
+		control.owesEstablishmentEnvelope = false
+		#expect(throws: Never.self) { try control.pqRatchetRespond(leg) }
+
+		#expect(throws: TwoMLSError.establishmentEnvelopeRequired) {
+			try bob.pqRatchetRespond(leg)
+		}
+		#expect(bob.pendingSideBand == nil)
 	}
 }

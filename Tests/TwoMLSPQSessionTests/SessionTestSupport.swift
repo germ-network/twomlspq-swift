@@ -379,6 +379,27 @@ enum SessionTestSupport {
 			boundFrame, sourceLocation: sourceLocation)
 		return tag
 	}
+
+	/// Frames `payload` as a real `§A.4` side-band leg with inner `tag` on
+	/// `session`'s send-classical group — exactly as `stageRatchet` does, but
+	/// with a caller-chosen payload, so a test can hand a peer a leg the
+	/// engine itself would never mint (a malformed EK, or a leg from a side
+	/// that is not supposed to be sending one yet).
+	@available(iOS 26, macOS 26, *)
+	static func mintPQLeg(from session: inout TwoMLSSession, tag: UInt8, payload: Data) throws
+		-> Data
+	{
+		var send = try #require(session.sendGroup)
+		let inner = Frames.encodePQLegContent(tag: tag, payload: payload)
+		let pm = try send.classical.protect(
+			session.classicalProvider, applicationData: inner,
+			authenticatedData: Data(),
+			signingKey: try session.sendClassicalSigningKey())
+		session.sendGroup = send
+		return Frames.encodePQLeg(
+			tag: tag,
+			messageBytes: try MLS.RFC9420.Message.privateMessage(pm).mlsEncoded())
+	}
 }
 
 /// `processIncoming` now returns the 4-case `IncomingResult`

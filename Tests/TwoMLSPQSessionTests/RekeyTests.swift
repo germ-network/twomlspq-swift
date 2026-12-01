@@ -590,4 +590,55 @@ import TwoMLSPQCrypto
 		let commitFrame = try alice.pqRekeyRespond(updFrame).frame
 		_ = try bob.pqRekeyApply(commitFrame)
 	}
+
+	/// A `pqRekeyApply` whose bind commit throws (here because the send-PQ
+	/// signing key is unavailable) leaves the applier exactly as it was —
+	/// `recvGroup`, `leafKeys`, `lastCrossInjectedPQ`, `pqInflight` and
+	/// `stateSeq` — so once the key is back the same Commit′ applies, the bind
+	/// is discharged, and the peer accepts it.
+	@available(iOS 26, macOS 26, *)
+	@Test func rekeyApplyFailureLeavesStateUntouchedAndRetryBinds() throws {
+		var (alice, bob) = try RatchetTests.fullyEstablishedTurnOnBob()
+		let updFrame = try bob.pqRekeyBegin().frame
+		let commitFrame = try alice.pqRekeyRespond(updFrame).frame
+
+		let signingKey = try #require(bob.leafKeys.sendPQ.current)
+		bob.leafKeys.sendPQ.current = nil
+
+		let preRecv = try #require(bob.recvGroup).makeGroupEntry(kind: .checkpoint)
+		let preLeafKeys = LeafKeysArchive(bob.leafKeys, kind: .checkpoint)
+		let preLastCrossInjectedPQ = bob.lastCrossInjectedPQ
+		let preStateSeq = bob.stateSeq
+		guard case .rekeyInitiated(let preUpdBytes) = bob.pqInflight else {
+			Issue.record("expected bob to hold .rekeyInitiated before pqRekeyApply")
+			return
+		}
+
+		#expect(throws: TwoMLSError.credentialUnknown) {
+			try bob.pqRekeyApply(commitFrame)
+		}
+		#expect(try #require(bob.recvGroup).makeGroupEntry(kind: .checkpoint) == preRecv)
+		#expect(LeafKeysArchive(bob.leafKeys, kind: .checkpoint) == preLeafKeys)
+		#expect(bob.lastCrossInjectedPQ == preLastCrossInjectedPQ)
+		#expect(bob.stateSeq == preStateSeq)
+		#expect(bob.owedBind == nil)
+		if case .rekeyInitiated(let nowUpdBytes) = bob.pqInflight {
+			#expect(nowUpdBytes == preUpdBytes)
+		} else {
+			Issue.record(
+				"expected bob to remain in .rekeyInitiated, got \(String(describing: bob.pqInflight))"
+			)
+		}
+
+		bob.leafKeys.sendPQ.current = signingKey
+		_ = try bob.pqRekeyApply(commitFrame)
+		#expect(bob.owedBind != nil)
+
+		let prepared = try bob.prepareToEncrypt()
+		#expect(prepared.didCommit)
+		let boundFrame = try bob.encrypt(Data("rekey-bound".utf8)).frame
+		let decrypted = try alice.processIncomingDecrypted(boundFrame)
+		#expect(decrypted.applicationMessage == Data("rekey-bound".utf8))
+		#expect(alice.myPQTurn)
+	}
 }
