@@ -20,7 +20,8 @@
 	// committingRound.afterWriteBackBeforeRendezvous), Messaging
 	// (prepareToEncrypt.afterWriteBackBeforeEncode,
 	// encryptPreEstablishment.afterProtectBeforeWriteBack,
-	// processMessageFrame.afterStapleBeforeDecrypt), and Rekey
+	// processMessageFrame.afterStapleBeforeDecrypt), Ratchet
+	// (pqRatchetRespond.beforeWriteBack), and Rekey
 	// (pqRekeyBegin.afterWriteBack, pqRekeyRespond.afterWriteBack,
 	// pqRekeyApply.afterWriteBackBeforeBind). Every one of them is plain
 	// synchronous engine code called directly from a test's own (also

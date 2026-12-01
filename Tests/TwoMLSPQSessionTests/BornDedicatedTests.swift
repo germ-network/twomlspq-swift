@@ -1105,4 +1105,26 @@ import Testing
 		]
 		#expect(Set(keys).count == keys.count)
 	}
+
+	/// A born-dedicated acceptor that still owes its signed establishment
+	/// envelope refuses both side-band respond doors (`pqRatchetRespond`,
+	/// `pqRekeyRespond`) with `.establishmentEnvelopeRequired`, whatever the
+	/// inbound frame, so it can never emit a sealed `0x19`/`0x1D` before
+	/// install.
+	@available(iOS 26, macOS 26, *)
+	@Test func sideBandRespondDoorsClosedWhileOwed() throws {
+		var (_, bob, _, _, _) = try SessionTestSupport.establishedDedicated()
+		#expect(bob.owesEstablishmentEnvelope)
+		#expect(throws: TwoMLSError.establishmentEnvelopeRequired) {
+			try bob.pqRatchetRespond(Data([Frames.pqEKTag]))
+		}
+		#expect(throws: TwoMLSError.establishmentEnvelopeRequired) {
+			try bob.pqRekeyRespond(Data([0x1B]))
+		}
+
+		bob.pqTurnMine = true
+		#expect(throws: TwoMLSError.establishmentEnvelopeRequired) {
+			try bob.pqRekeyRespond(Data([0x1B]))
+		}
+	}
 }

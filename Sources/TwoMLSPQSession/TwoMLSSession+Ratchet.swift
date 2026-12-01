@@ -63,6 +63,8 @@ extension TwoMLSSession {
 	/// the `0x19` CT on my OWN `sendGroup.classical` — not the mirror the EK
 	/// arrived in, which may hold an uncommitted proposal of my own.
 	public mutating func pqRatchetRespond(_ inbound: Data) throws -> SideBandResult {
+		// The non-emittable gate.
+		try ensureEstablishmentDelegated()
 		// Entry: the peer's `0x17` EK leg arrives header-sealed.
 		let frame = openOrRaw(inbound)
 		let (tag, messageBytes) = try Frames.decodePQLeg(frame)
@@ -79,7 +81,7 @@ extension TwoMLSSession {
 		}
 		guard pendingProposal == nil else { throw TwoMLSError.sessionNotReady }
 		guard var send = sendGroup else { throw TwoMLSError.notEstablished }
-		// No-custody guard, before `processA4Leg`'s write-back —
+		// No-custody guard, before the EK is decrypted —
 		// this responder frames its `0x19` reply on `send.classical`.
 		guard !noCustody.contains(.sendClassical) else {
 			throw TwoMLSError.leafCustodyUnavailable
@@ -87,7 +89,6 @@ extension TwoMLSSession {
 
 		let ek = try processA4Leg(
 			on: &recv.classical, innerTag: Frames.pqEKTag, message: msg)
-		recvGroup = recv
 
 		let psk = try CTSeal.ctSealPSK(
 			group: recv.pq.tryUnwrap(TwoMLSError.notEstablished), pqProvider: pqProvider
@@ -98,11 +99,20 @@ extension TwoMLSSession {
 		let appPM = try send.classical.protect(
 			classicalProvider, applicationData: inner, authenticatedData: Data(),
 			signingKey: try sendClassicalSigningKey())
-		sendGroup = send
-
 		let outMessageBytes = try MLS.RFC9420.Message.privateMessage(appPM).mlsEncoded()
 		let outFrame = Frames.encodePQLeg(
 			tag: Frames.pqCTTag, messageBytes: outMessageBytes)
+
+		#if DEBUG
+			if TwoMLSSessionTestHooks.shouldFault("pqRatchetRespond.beforeWriteBack") {
+				throw InjectedTestFault(name: "pqRatchetRespond.beforeWriteBack")
+			}
+		#endif
+
+		// The spent generations and `.responding` land together, so a throw
+		// above leaves the EK answerable on retry.
+		recvGroup = recv
+		sendGroup = send
 		pqInflight = .responding(secret: s, wireCT: wireCT)
 		pendingSideBand = outFrame
 		let sealed = try sealSideBand(outFrame)

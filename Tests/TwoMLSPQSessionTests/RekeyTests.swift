@@ -560,4 +560,34 @@ import TwoMLSPQCrypto
 		#expect(alice.lastSendPQExported == sendGroupAEpochBefore)
 		#expect(alice.owedBind != nil)
 	}
+
+	/// A committer that owes its establishment envelope refuses a valid
+	/// `0x1B` Upd′ with `.establishmentEnvelopeRequired` before consuming
+	/// anything: `sendGroup`, `recvGroup`, `pqInflight` and `pendingSideBand`
+	/// are unchanged, and the same Upd′ is answered once nothing is owed.
+	@available(iOS 26, macOS 26, *)
+	@Test func rekeyRespondWhileOwedConsumesNothing() throws {
+		var (alice, bob) = try RatchetTests.fullyEstablishedTurnOnBob()
+		let updFrame = try bob.pqRekeyBegin().frame
+
+		alice.owesEstablishmentEnvelope = true
+		let recvBefore = try #require(alice.recvGroup).makeGroupEntry(kind: .checkpoint)
+		let sendBefore = try #require(alice.sendGroup).makeGroupEntry(kind: .checkpoint)
+
+		#expect(throws: TwoMLSError.establishmentEnvelopeRequired) {
+			try alice.pqRekeyRespond(updFrame)
+		}
+		#expect(
+			try #require(alice.recvGroup).makeGroupEntry(kind: .checkpoint)
+				== recvBefore)
+		#expect(
+			try #require(alice.sendGroup).makeGroupEntry(kind: .checkpoint)
+				== sendBefore)
+		#expect(alice.pqInflight == nil)
+		#expect(alice.pendingSideBand == nil)
+
+		alice.owesEstablishmentEnvelope = false
+		let commitFrame = try alice.pqRekeyRespond(updFrame).frame
+		_ = try bob.pqRekeyApply(commitFrame)
+	}
 }
