@@ -392,6 +392,47 @@ import TwoMLSPQCrypto
 
 	// MARK: - Bind atomicity
 
+	/// The state a failed `pqRatchetBind` must leave untouched.
+	@available(iOS 26, macOS 26, *)
+	private struct BindSnapshot {
+		let recv: GroupEntry
+		let send: GroupEntry
+		let stateSeq: UInt64
+		let pendingSideBand: Data
+		let ek: Data
+
+		init(_ session: TwoMLSSession) throws {
+			recv = try #require(session.recvGroup).makeGroupEntry(kind: .checkpoint)
+			send = try #require(session.sendGroup).makeGroupEntry(kind: .checkpoint)
+			stateSeq = session.stateSeq
+			pendingSideBand = try #require(session.pendingSideBand)
+			#expect(session.owedBind == nil)
+			guard case .initiating(let eph) = session.pqInflight else {
+				throw TwoMLSError.sessionNotReady
+			}
+			ek = eph.ek
+		}
+
+		func expectUnchanged(_ session: TwoMLSSession) throws {
+			let nowRecv = try #require(session.recvGroup).makeGroupEntry(
+				kind: .checkpoint)
+			let nowSend = try #require(session.sendGroup).makeGroupEntry(
+				kind: .checkpoint)
+			#expect(nowRecv == recv)
+			#expect(nowSend == send)
+			#expect(session.stateSeq == stateSeq)
+			#expect(session.pendingSideBand == pendingSideBand)
+			#expect(session.owedBind == nil)
+			if case .initiating(let eph) = session.pqInflight {
+				#expect(eph.ek == ek)
+			} else {
+				Issue.record(
+					"expected pqInflight to remain .initiating, got \(String(describing: session.pqInflight))"
+				)
+			}
+		}
+	}
+
 	/// A `pqRatchetBind` whose bind commit throws (here because the send-PQ
 	/// signing key is unavailable) leaves the initiator exactly as it was —
 	/// groups, `pqInflight`, `pendingSideBand`, `owedBind` and `stateSeq` —
@@ -399,7 +440,31 @@ import TwoMLSPQCrypto
 	/// to the peer.
 	@available(iOS 26, macOS 26, *)
 	@Test func ratchetBindFailureLeavesStateUntouchedAndRetryBinds() throws {
-		Issue.record("pending")
+		var (alice, bob) = try Self.fullyEstablishedTurnOnBob()
+		_ = try bob.prepareToEncrypt()
+		_ = try bob.encrypt(Data("m".utf8))
+		let ekFrame = try #require(bob.pqPendingOutbound())
+		let ctFrame = try alice.pqRatchetRespond(ekFrame).frame
+
+		let signingKey = try #require(bob.leafKeys.sendPQ.current)
+		bob.leafKeys.sendPQ.current = nil
+		let snapshot = try BindSnapshot(bob)
+
+		#expect(throws: TwoMLSError.credentialUnknown) {
+			try bob.pqRatchetBind(ctFrame)
+		}
+		try snapshot.expectUnchanged(bob)
+
+		bob.leafKeys.sendPQ.current = signingKey
+		_ = try bob.pqRatchetBind(ctFrame)
+		#expect(bob.owedBind != nil)
+
+		let prepared = try bob.prepareToEncrypt()
+		#expect(prepared.didCommit)
+		let boundFrame = try bob.encrypt(Data("bound".utf8)).frame
+		let decrypted = try alice.processIncomingDecrypted(boundFrame)
+		#expect(decrypted.applicationMessage == Data("bound".utf8))
+		#expect(alice.myPQTurn)
 	}
 
 	#if DEBUG
@@ -408,7 +473,23 @@ import TwoMLSPQCrypto
 		/// a retry of the same CT then binds.
 		@available(iOS 26, macOS 26, *)
 		@Test func ratchetBindFaultBeforeWriteBackLeavesStateUntouched() throws {
-			Issue.record("pending")
+			var (alice, bob) = try Self.fullyEstablishedTurnOnBob()
+			_ = try bob.prepareToEncrypt()
+			_ = try bob.encrypt(Data("m".utf8))
+			let ekFrame = try #require(bob.pqPendingOutbound())
+			let ctFrame = try alice.pqRatchetRespond(ekFrame).frame
+			let snapshot = try BindSnapshot(bob)
+
+			try TwoMLSSessionTestHooks.withIsolatedFaults {
+				TwoMLSSessionTestHooks.armFault("pqRatchetBind.beforeWriteBack")
+				#expect(throws: InjectedTestFault.self) {
+					try bob.pqRatchetBind(ctFrame)
+				}
+			}
+			try snapshot.expectUnchanged(bob)
+
+			_ = try bob.pqRatchetBind(ctFrame)
+			#expect(bob.owedBind != nil)
 		}
 	#endif
 }

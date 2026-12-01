@@ -132,6 +132,10 @@ extension TwoMLSSession {
 	/// reject for a tampered/misdirected CT — it propagates as thrown, not a
 	/// silent no-op.
 	public mutating func pqRatchetBind(_ inbound: Data) throws -> StateUpdate {
+		try withRollbackOnThrow { try $0.applyRatchetBind(inbound) }
+	}
+
+	private mutating func applyRatchetBind(_ inbound: Data) throws -> StateUpdate {
 		// Entry: the peer's `0x19` CT leg arrives header-sealed.
 		let frame = openOrRaw(inbound)
 		let (tag, messageBytes) = try Frames.decodePQLeg(frame)
@@ -205,6 +209,11 @@ extension TwoMLSSession {
 
 		// Return cadence: `owePQBind` just committed `sendGroup.pq` → `.checkpoint`.
 		advanceStateSeq()
+		#if DEBUG
+			if TwoMLSSessionTestHooks.shouldFault("pqRatchetBind.beforeWriteBack") {
+				throw InjectedTestFault(name: "pqRatchetBind.beforeWriteBack")
+			}
+		#endif
 		return try stateUpdate(kind: .checkpoint)
 	}
 
