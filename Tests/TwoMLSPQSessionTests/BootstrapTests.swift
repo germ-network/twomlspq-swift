@@ -1011,6 +1011,41 @@ import TwoMLSPQCrypto
 	/// sides reach fully established.
 	@available(iOS 26, macOS 26, *)
 	@Test func bootstrapJoinFailureLeavesStateUntouchedAndRetryBinds() throws {
-		Issue.record("pending")
+		var (alice, bob) = try SessionTestSupport.establishedAndExchanged()
+		let kpFrame = try alice.pqBootstrapBegin().frame
+		let welcomeFrame = try bob.pqBootstrapRespond(kpFrame, now: SessionTestSupport.now)
+			.frame
+
+		let preStateSeq = alice.stateSeq
+		let preLastCrossInjectedPQ = alice.lastCrossInjectedPQ
+		let prePendingSideBand = try #require(alice.pendingSideBand)
+		#expect(alice.bootstrapKPSecret != nil)
+		#expect(alice.recvGroup?.pq == nil)
+		#expect(!alice.isFullyEstablished)
+
+		let signingKey = try #require(alice.leafKeys.sendPQ.current)
+		alice.leafKeys.sendPQ.current = nil
+
+		#expect(throws: TwoMLSError.credentialUnknown) {
+			try alice.pqBootstrapJoin(welcomeFrame)
+		}
+		#expect(alice.bootstrapKPSecret != nil)
+		#expect(alice.recvGroup?.pq == nil)
+		#expect(alice.lastCrossInjectedPQ == preLastCrossInjectedPQ)
+		#expect(alice.stateSeq == preStateSeq)
+		#expect(alice.pendingSideBand == prePendingSideBand)
+		#expect(!alice.isFullyEstablished)
+
+		alice.leafKeys.sendPQ.current = signingKey
+		_ = try alice.pqBootstrapJoin(welcomeFrame)
+		#expect(alice.isFullyEstablished)
+		#expect(alice.owedBind != nil)
+
+		let prepared = try alice.prepareToEncrypt()
+		#expect(prepared.didCommit)
+		let boundFrame = try alice.encrypt(Data("bound".utf8)).frame
+		let decrypted = try bob.processIncomingDecrypted(boundFrame)
+		#expect(decrypted.applicationMessage == Data("bound".utf8))
+		#expect(bob.isFullyEstablished)
 	}
 }

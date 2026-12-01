@@ -188,6 +188,10 @@ extension TwoMLSSession {
 	/// change; a host holds the bytes and re-feeds them once the join
 	/// completes.
 	public mutating func pqBootstrapJoin(_ inbound: Data) throws -> StateUpdate {
+		try withRollbackOnThrow { try $0.applyBootstrapJoin(inbound) }
+	}
+
+	private mutating func applyBootstrapJoin(_ inbound: Data) throws -> StateUpdate {
 		// Entry: the peer's `0x15` arrives header-sealed.
 		let frame = openOrRaw(inbound)
 		let welcomeBytes = try Frames.decodePQBootstrapWelcome(frame)
@@ -257,11 +261,10 @@ extension TwoMLSSession {
 	/// it from a KEM ciphertext (`pqRatchetBind`) — this function only ever
 	/// reads/writes `sendGroup`/`send.pq`.
 	///
-	/// Seam: `s`'s single-shot leaf (however the caller obtained it) is
-	/// already spent by the time this runs; a throw from `committing` wedges
-	/// the session with `isFullyEstablished == true` but no `owedBind` and no
-	/// way to re-derive `s` (Rust latches a `BindTriggerFailed` state for
-	/// this). Not handled here.
+	/// Every caller runs under `withRollbackOnThrow`, so although the caller
+	/// has already spent `s`'s single-shot leaf before invoking this, a
+	/// throw here rolls the session back and unspends `s`, leaving the
+	/// inbound frame retriable.
 	// internal: used by Ratchet.pqRatchetBind and Rekey.pqRekeyApply
 	internal mutating func owePQBind(s: SecretBytes) throws {
 		guard var send = sendGroup, let sendPQ = send.pq else {
