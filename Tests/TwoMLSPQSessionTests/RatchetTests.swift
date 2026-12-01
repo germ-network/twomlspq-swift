@@ -379,7 +379,15 @@ import TwoMLSPQCrypto
 	@available(iOS 26, macOS 26, *)
 	@Test(arguments: malformedEKs)
 	func ratchetRespondMalformedEKThrowsDecryptionFailed(ek: Data) throws {
-		Issue.record("pending")
+		var (alice, bob) = try Self.fullyEstablishedTurnOnBob()
+		let ekFrame = try SessionTestSupport.mintPQLeg(
+			from: &bob, tag: Frames.pqEKTag, payload: ek)
+		let snapshot = try RespondSnapshot(alice)
+
+		#expect(throws: TwoMLSError.decryptionFailed) {
+			try alice.pqRatchetRespond(ekFrame)
+		}
+		try snapshot.expectUnchanged(alice)
 	}
 
 	// MARK: - Bind atomicity

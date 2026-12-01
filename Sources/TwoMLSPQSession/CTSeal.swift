@@ -61,12 +61,19 @@ enum CTSeal {
 	/// Seal a fresh random 32-byte `S` to `ek`: encapsulate for a fresh KEM
 	/// shared secret, derive the seal key from it plus `ctSealPSK`, and AEAD-seal
 	/// `S` under an all-zero nonce (single-shot, unique key per seal — no aad).
-	/// `wireCT = LE32(enc.count) ‖ enc ‖ sealed`.
+	/// `wireCT = LE32(enc.count) ‖ enc ‖ sealed`. An EK the backend rejects maps
+	/// to `.decryptionFailed`, matching `open`'s `enc` handling.
 	static func seal(ek: Data, ctSealPSK: SecretBytes, aead: any MLS.CipherSuiteProvider) throws
 		-> (s: SecretBytes, wireCT: Data)
 	{
 		let s = SecretBytes(randomByteCount: 32)
-		let (kemSS, enc) = try MLKEM768KEM.encapsulate(to: ek)
+		let kemSS: SecretBytes
+		let enc: Data
+		do {
+			(kemSS, enc) = try MLKEM768KEM.encapsulate(to: ek)
+		} catch {
+			throw TwoMLSError.decryptionFailed
+		}
 		let key = try ctSealKey(kemSS: kemSS, ctSealPSK: ctSealPSK, aead: aead)
 		let nonce = Data(count: aead.aeadNonceSize)
 		let plaintext = s.withUnsafeBytes { Data($0) }
