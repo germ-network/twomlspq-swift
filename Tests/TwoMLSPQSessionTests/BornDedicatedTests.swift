@@ -1127,4 +1127,13 @@ import Testing
 			try bob.pqRekeyRespond(Data([0x1B]))
 		}
 	}
+
+	/// A real `0x17` EK leg, minted by the initiator on its own send group,
+	/// is refused by a freshly born-dedicated acceptor that still owes its
+	/// establishment envelope — the gate holds for a frame that would
+	/// otherwise decrypt, not only for a malformed one.
+	@available(iOS 26, macOS 26, *)
+	@Test func nativeEKLegRefusedWhileEnvelopeOwed() throws {
+		Issue.record("pending")
+	}
 }

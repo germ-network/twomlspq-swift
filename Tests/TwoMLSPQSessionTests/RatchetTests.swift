@@ -362,4 +362,45 @@ import TwoMLSPQCrypto
 			_ = try bob.pqRatchetBind(ctFrame)
 		}
 	#endif
+
+	/// Malformed peer EKs: wrong lengths, and a right-length key the ML-KEM
+	/// backend rejects only when encapsulating.
+	static let malformedEKs: [Data] = [
+		Data(),
+		Data(repeating: 0x42, count: 16),
+		Data(repeating: 0x42, count: 1183),
+		Data(repeating: 0x42, count: 1185),
+		Data(repeating: 0xFF, count: 1184),
+	]
+
+	/// A peer EK that the ML-KEM backend rejects surfaces from
+	/// `pqRatchetRespond` as the non-fatal `.decryptionFailed`, never as a raw
+	/// backend error, and leaves the responder's state untouched.
+	@available(iOS 26, macOS 26, *)
+	@Test(arguments: malformedEKs)
+	func ratchetRespondMalformedEKThrowsDecryptionFailed(ek: Data) throws {
+		Issue.record("pending")
+	}
+
+	// MARK: - Bind atomicity
+
+	/// A `pqRatchetBind` whose bind commit throws (here because the send-PQ
+	/// signing key is unavailable) leaves the initiator exactly as it was —
+	/// groups, `pqInflight`, `pendingSideBand`, `owedBind` and `stateSeq` —
+	/// and once the key is back the same CT binds and the bind is discharged
+	/// to the peer.
+	@available(iOS 26, macOS 26, *)
+	@Test func ratchetBindFailureLeavesStateUntouchedAndRetryBinds() throws {
+		Issue.record("pending")
+	}
+
+	#if DEBUG
+		/// A fault injected at the end of `pqRatchetBind`, after every
+		/// state change it makes, leaves the initiator exactly as it was, and
+		/// a retry of the same CT then binds.
+		@available(iOS 26, macOS 26, *)
+		@Test func ratchetBindFaultBeforeWriteBackLeavesStateUntouched() throws {
+			Issue.record("pending")
+		}
+	#endif
 }

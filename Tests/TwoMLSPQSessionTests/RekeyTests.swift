@@ -590,4 +590,14 @@ import TwoMLSPQCrypto
 		let commitFrame = try alice.pqRekeyRespond(updFrame).frame
 		_ = try bob.pqRekeyApply(commitFrame)
 	}
+
+	/// A `pqRekeyApply` whose bind commit throws (here because the send-PQ
+	/// signing key is unavailable) leaves the applier exactly as it was —
+	/// `recvGroup`, `leafKeys`, `lastCrossInjectedPQ`, `pqInflight` and
+	/// `stateSeq` — so once the key is back the same Commit′ applies, the bind
+	/// is discharged, and the peer accepts it.
+	@available(iOS 26, macOS 26, *)
+	@Test func rekeyApplyFailureLeavesStateUntouchedAndRetryBinds() throws {
+		Issue.record("pending")
+	}
 }

@@ -1003,4 +1003,14 @@ import TwoMLSPQCrypto
 			alice.leafKeys.recvPQ.current?.signatureKey
 				== aliceIdentity.keyPackage.pq.leafNode.signatureKey)
 	}
+
+	/// A `pqBootstrapJoin` whose bind commit throws (here because the send-PQ
+	/// signing key is unavailable) leaves the joiner exactly as it was — the
+	/// KP′ secret still held and the single-shot export unspent — so once the
+	/// key is back the same Welcome′ joins, the bind is discharged, and both
+	/// sides reach fully established.
+	@available(iOS 26, macOS 26, *)
+	@Test func bootstrapJoinFailureLeavesStateUntouchedAndRetryBinds() throws {
+		Issue.record("pending")
+	}
 }

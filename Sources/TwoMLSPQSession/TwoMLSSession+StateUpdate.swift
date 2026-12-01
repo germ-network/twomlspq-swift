@@ -104,6 +104,21 @@ extension TwoMLSSession {
 		if !overflow { stateSeq = next }
 	}
 
+	/// Runs `body` on a copy and adopts the copy only if `body` returns, so a
+	/// throw anywhere in it leaves `self` exactly as it was. Safe because all
+	/// mutable state is stored as values (the providers are immutable `let`s) —
+	/// including each group's exporter tree, so a
+	/// single-shot export spent inside `body` is unspent again after a throw
+	/// and the same inbound frame can be presented again.
+	mutating func withRollbackOnThrow<R>(_ body: (inout TwoMLSSession) throws -> R) rethrows
+		-> R
+	{
+		var next = self
+		let result = try body(&next)
+		self = next
+		return result
+	}
+
 	/// Records that a NEW staple/commit was just installed at the CURRENT
 	/// `stateSeq` — call only from a path that actually assigns a fresh
 	/// `currentStaple`, OR changes what a later pre-join send re-composes
