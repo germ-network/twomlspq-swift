@@ -136,13 +136,12 @@ extension TwoMLSSession {
 	/// bumps first (`advanceStateSeq()`) except the establishment baseline,
 	/// which mints one at the starting `stateSeq` (0) instead.
 	///
-	/// The sticky checkpoint invariant: several PQ-tree-moving methods
-	/// (`applyBind` riding `processIncoming`; the bootstrap-join and re-key-
-	/// apply PQ commits) move a PQ tree on `self` and only THEN run a further
-	/// throwing step (`unprotect`/`decodeProposalSection`/`hash` in
-	/// `processIncoming`; `owePQBind` in the other two) before this function
-	/// is ever reached. Return-on-success-only means a throw there discards
-	/// the `StateUpdate` entirely — no Checkpoint ever captures that move,
+	/// The sticky checkpoint invariant: `applyBind` riding
+	/// `processIncoming` moves a PQ tree on `self` and only THEN runs a
+	/// further throwing step (`unprotect`/`decodeProposalSection`/`hash`)
+	/// before this function is ever reached. Return-on-success-only means a
+	/// throw there discards the `StateUpdate` entirely — no Checkpoint ever
+	/// captures that move,
 	/// yet the move already landed on `self`. Left alone, the next `.core`
 	/// this session mints would carry a PQ-epoch manifest already ahead of
 	/// the last real Checkpoint, which `restore` can never reconcile
