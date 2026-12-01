@@ -1362,17 +1362,15 @@ import Testing
 		}
 	#endif
 
-	/// `pqRekeyApply`'s recv-PQ promotion write-back (`leafKeys =
-	/// updatedLeafKeys`) followed by a fault right before `owePQBind` — the
-	/// rekeyed group's promoted key must already be in `leafKeys.recvPQ`
-	/// even though the classical bind is never owed. A live retry is NOT
-	/// possible: `pqRekeyApply` consumes `pqInflight`'s `.rekeyResponded`
-	/// state as it runs (the Commit′ was already applied to the PQ tree
-	/// before the fault point), so a second call has nothing left to
-	/// apply. The durable recovery path is what this test proves instead.
+	/// A fault armed in `pqRekeyApply` before `owePQBind` (`pqRekeyApply.beforeBind`)
+	/// rolls back both the recv-PQ group write-back and `leafKeys` promotion:
+	/// `bob.leafKeys` still equals the pre-apply keys, `assertLeafKeysPresented`
+	/// still passes, and retrying the same Commit′ on `bob` succeeds with the
+	/// same `LeafKeysArchive` as an unfaulted control (and from a restored
+	/// checkpoint).
 	#if DEBUG
 		@available(iOS 26, macOS 26, *)
-		@Test func pqRekeyApplyLeafKeysSurviveAFaultAfterWriteBack() throws {
+		@Test func pqRekeyApplyLeafKeysRollBackOnAFaultAndRetry() throws {
 			// Same reason as `SigningKeyProtocolTests`'s protocol doc §3 catch-up tests:
 			// the hand-built renaming Upd′ has no rotation-candidate arm to
 			// resolve through.
@@ -1423,22 +1421,26 @@ import Testing
 			bob.pqInflight = .rekeyInitiated(updMessage: updBytes)
 
 			let checkpointBeforeApply = try bob.makeSessionArchive(kind: .checkpoint)
+			let leafKeysBeforeApply = LeafKeysArchive(bob.leafKeys, kind: .checkpoint)
 			var bobControl = bob
 
 			try TwoMLSSessionTestHooks.withIsolatedFaults {
-				TwoMLSSessionTestHooks.armFault(
-					"pqRekeyApply.afterWriteBackBeforeBind")
-				#expect(throws: (any Error).self) {
+				TwoMLSSessionTestHooks.armFault("pqRekeyApply.beforeBind")
+				#expect(throws: InjectedTestFault.self) {
 					try bob.pqRekeyApply(commitFrame)
 				}
+				#expect(
+					LeafKeysArchive(bob.leafKeys, kind: .checkpoint)
+						== leafKeysBeforeApply)
 				try bob.assertLeafKeysPresented()
 			}
 
+			_ = try bob.pqRekeyApply(commitFrame)
 			_ = try bobControl.pqRekeyApply(commitFrame)
 			#expect(
 				LeafKeysArchive(bob.leafKeys, kind: .checkpoint)
 					== LeafKeysArchive(bobControl.leafKeys, kind: .checkpoint),
-				"the promotion's write-back landed the SAME leafKeys value the unfaulted apply would have"
+				"retried pqRekeyApply landed the SAME leafKeys value as the unfaulted control"
 			)
 
 			var restored = try TwoMLSSession.restore(

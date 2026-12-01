@@ -12,9 +12,8 @@
 	// Named fault points, for fault-injection tests: a call site that
 	// supports injection asks `TwoMLSSessionTestHooks.shouldFault(name:)`
 	// and throws its own error when it answers `true` (armed, fires once).
-	// Several library call sites already do — one just before and one just
-	// after each write-back that moves a stored signing key, so a test can
-	// prove atomicity from both directions. Current call sites: SessionArchive
+	// Several library call sites already do — covering throws before a
+	// write-back, after one, and before a bind under rollback. Current call sites: SessionArchive
 	// (stateUpdate.beforeEncode), Bootstrap (pqBootstrapRespond.afterWriteBack),
 	// ClassicalCommit (committingRound.beforeWriteBack,
 	// committingRound.afterWriteBackBeforeRendezvous), Messaging
@@ -23,7 +22,7 @@
 	// processMessageFrame.afterStapleBeforeDecrypt), Ratchet
 	// (pqRatchetRespond.beforeWriteBack, pqRatchetBind.beforeWriteBack), and Rekey
 	// (pqRekeyBegin.afterWriteBack, pqRekeyRespond.afterWriteBack,
-	// pqRekeyApply.afterWriteBackBeforeBind). Every one of them is plain
+	// pqRekeyApply.beforeBind). Every one of them is plain
 	// synchronous engine code called directly from a test's own (also
 	// synchronous) call chain — `shouldFault` reading the arming task's
 	// task-local therefore assumes there is no `await`, no hop to a detached

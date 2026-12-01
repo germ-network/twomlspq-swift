@@ -369,6 +369,10 @@ extension TwoMLSSession {
 	/// error. Any of these leaves `pqInflight` untouched, so an honest
 	/// re-sent Commit′ still applies.
 	public mutating func pqRekeyApply(_ inbound: Data) throws -> StateUpdate {
+		try withRollbackOnThrow { try $0.applyRekeyApply(inbound) }
+	}
+
+	private mutating func applyRekeyApply(_ inbound: Data) throws -> StateUpdate {
 		// Entry: the peer's `0x1D` Commit′ arrives header-sealed.
 		let frame = openOrRaw(inbound)
 
@@ -496,16 +500,15 @@ extension TwoMLSSession {
 			lastCrossInjectedPQ = recvPQEpochAfterRekey
 			leafKeys = updatedLeafKeys
 
-			// (DEBUG only): a fault point AFTER the write-back above but
-			// before the next throwing call — proves a fault here leaves
-			// `recvGroup`/`leafKeys`/`lastCrossInjectedPQ` fully written
-			// back even though the classical bind is never discharged.
+			// (DEBUG only): a fault point before `owePQBind`, rolled back
+			// along with the write-back above so `recvGroup`, `leafKeys`
+			// and `lastCrossInjectedPQ` stay at their pre-apply values.
 			#if DEBUG
 				if TwoMLSSessionTestHooks.shouldFault(
-					"pqRekeyApply.afterWriteBackBeforeBind")
+					"pqRekeyApply.beforeBind")
 				{
 					throw InjectedTestFault(
-						name: "pqRekeyApply.afterWriteBackBeforeBind")
+						name: "pqRekeyApply.beforeBind")
 				}
 			#endif
 			try owePQBind(s: sExport.psk)
