@@ -28,7 +28,7 @@ let package = Package(
 		// UpdatePath.
 		.package(
 			url: "https://github.com/germ-network/swift-mls.git",
-			revision: "f9ac8cd94f5466692d8990400428e5bda10f29ba"
+			revision: "19275447c33fdcb680567cce19b1861104eea5c7"
 		),
 		// The zeroizing storage behind `MLS.HpkeSecretKey.data`. 0.7.1 decodes keyed
 		// containers in linear time, which snapshot restore relies on.
