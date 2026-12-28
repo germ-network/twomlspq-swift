@@ -1,5 +1,5 @@
 {
-  "originHash" : "e508c76c108cf19202925b5ae83d7540e8aafc8b5a61d81a84c9291db562da8e",
+  "originHash" : "75a66a2dbde1a3c9d489aacafb4484f18ed24087622397fc91b6ac8af419ddb0",
   "pins" : [
     {
       "identity" : "germconvenience",
@@ -42,8 +42,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/germ-network/swift-mls.git",
       "state" : {
-        "revision" : "13a885877c3546204cfebc440a713ea38e73c6b1",
-        "version" : "0.2.0"
+        "revision" : "f9ac8cd94f5466692d8990400428e5bda10f29ba"
       }
     },
     {

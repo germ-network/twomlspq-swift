@@ -14,6 +14,12 @@ import TwoMLSPQCrypto
 /// `member(...)`/`establishedPair(...)` shape one layer up.
 @available(iOS 26, macOS 26, *)
 enum SessionTestSupport {
+	static func creatorLeafIsAsFounded(_ group: MLS.RFC9420.Group) throws -> Bool {
+		let creator = try #require(try group.leafNode(at: MLS.LeafIndex(value: 0)))
+		guard case .keyPackage = creator.source else { return false }
+		return true
+	}
+
 	/// Force-unwrapped deliberately, unlike the rest of this pass's
 	/// `try #require(...)` conversions: this is a one-time, process-wide
 	/// fixture that virtually every test in the target depends on (400+ call
@@ -307,11 +313,12 @@ enum SessionTestSupport {
 		// A throwaway `proposeUpdate` call, only to get a correctly-shaped
 		// sender for the hand-built `FramedContent` below — its own Update
 		// leaf/keys are discarded.
-		let (template, _) = try group.proposeUpdate(
+		let template = try group.proposeUpdate(
 			provider,
 			sign: MLS.RFC9420.signingClosure(
 				provider, try session.recvClassicalSigningKey()),
-			framing: .publicMessage)
+			framing: .publicMessage
+		).message
 		guard case .publicMessage(let templatePub) = template else {
 			throw TwoMLSError.malformedSideBandMessage
 		}

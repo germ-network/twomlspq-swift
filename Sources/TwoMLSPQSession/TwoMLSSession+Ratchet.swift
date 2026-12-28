@@ -28,9 +28,7 @@ extension TwoMLSSession {
 		} catch {
 			throw TwoMLSError.decryptionFailed
 		}
-		guard case .application(let content) = out.content else {
-			throw TwoMLSError.decryptionFailed
-		}
+		let content = out.applicationData
 		let (tag, payload) = try Frames.decodePQLegContent(content)
 		guard tag == innerTag, out.sender != group.myLeafIndex else {
 			throw TwoMLSError.decryptionFailed
@@ -380,11 +378,8 @@ extension TwoMLSSession {
 	private func peerLeafLagsHead(in group: MLS.RFC9420.Group) -> Bool {
 		guard let head = auth.theirs.current else { return false }
 		guard
-			let entry = group.tree.nonBlankLeaves().first(where: {
-				$0.index != group.myLeafIndex
-			}),
-			let leaf = try? MLS.RFC9420.LeafNode(mlsEncoded: entry.record.encoded),
-			let id = try? basicIdentifier(leaf.credential)
+			let peer = group.roster.first(where: { $0.leaf != group.myLeafIndex }),
+			let id = try? basicIdentifier(peer.presentation.credential)
 		else { return false }
 		return id != head
 	}

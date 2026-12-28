@@ -126,9 +126,10 @@ extension SessionMigration {
 				let bound =
 					try isClassical
 					&& AppBinding.read(fromExtensionsOf: group.context) != nil
-				for entry in group.tree.nonBlankLeaves() {
-					let leaf = try MLS.RFC9420.LeafNode(
-						mlsEncoded: entry.record.encoded)
+				for entry in group.roster {
+					guard let leaf = try group.leafNode(at: entry.leaf) else {
+						throw TwoMLSError.archiveInvalid
+					}
 					try TwoPartyRules.ensureAdvertisesAPQCapabilities(
 						leaf, codepoints: .deployed)
 					if bound { try ensureAppBindingCreatorLeafAdvert(leaf) }

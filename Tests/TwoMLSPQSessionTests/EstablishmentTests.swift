@@ -85,17 +85,15 @@ import TwoMLSPQCrypto
 		#expect(classicalInfo.tEpoch == groupA.classical.context.epoch)
 		#expect(pqInfo.pqEpoch == pq.context.epoch)
 
-		#expect(groupA.classical.tree.nonBlankLeaves().count == 2)
-		#expect(pq.tree.nonBlankLeaves().count == 2)
+		#expect(groupA.classical.roster.count == 2)
+		#expect(pq.roster.count == 2)
 
 		// Founding commits omit their own UpdatePath, read off the as-founded
 		// tree (`established()` runs no rekey): both halves' root parent (node
 		// 1) stays blank. leafCount pinned so `isBlank(at: 1)` cannot pass
 		// vacuously on a regressed 1-node tree.
-		#expect(pq.tree.leafCount.value == 2)
-		#expect(pq.tree.isBlank(at: 1))
-		#expect(groupA.classical.tree.leafCount.value == 2)
-		#expect(groupA.classical.tree.isBlank(at: 1))
+		#expect(try SessionTestSupport.creatorLeafIsAsFounded(pq))
+		#expect(try SessionTestSupport.creatorLeafIsAsFounded(groupA.classical))
 	}
 
 	/// Group_B is classical-only: `pq == nil` on both the founder's (Bob) send
@@ -108,16 +106,14 @@ import TwoMLSPQCrypto
 
 		#expect(bobGroupB.pq == nil)
 		#expect(aliceGroupB.pq == nil)
-		#expect(bobGroupB.classical.tree.nonBlankLeaves().count == 2)
-		#expect(aliceGroupB.classical.tree.nonBlankLeaves().count == 2)
+		#expect(bobGroupB.classical.roster.count == 2)
+		#expect(aliceGroupB.classical.roster.count == 2)
 
 		// `establishClassicalOnly`'s founding commit is pathless: the root
 		// parent (node 1) stays blank on both sides. leafCount pinned so
 		// `isBlank(at: 1)` cannot pass vacuously out of range.
-		#expect(bobGroupB.classical.tree.leafCount.value == 2)
-		#expect(bobGroupB.classical.tree.isBlank(at: 1))
-		#expect(aliceGroupB.classical.tree.leafCount.value == 2)
-		#expect(aliceGroupB.classical.tree.isBlank(at: 1))
+		#expect(try SessionTestSupport.creatorLeafIsAsFounded(bobGroupB.classical))
+		#expect(try SessionTestSupport.creatorLeafIsAsFounded(aliceGroupB.classical))
 	}
 
 	/// Epochs converge on both directional pairs: Bob's copy of Group_A
@@ -400,7 +396,7 @@ import TwoMLSPQCrypto
 			var pskStore = MLS.Combiner.PSKStore()
 			if let crossPSK { pskStore.register(crossPSK) }
 
-			let epoch0 = try MLS.RFC9420.Group.create(
+			var epoch0 = try MLS.RFC9420.Group.create(
 				provider, groupID: provider.randomBytes(provider.hashSize),
 				leafNode: creator.keyPackage.classical.leafNode,
 				leafSecretKey: creator.classicalLeafSecretKey,
@@ -416,12 +412,11 @@ import TwoMLSPQCrypto
 								provider.hashSize))))
 			}
 			try TwoPartyRules.validateCreationProposals(proposals)
-			let transition = try epoch0.committing(
+			let sent = try epoch0.commit(
 				provider, proposals: proposals, signingKey: creator.signingKey,
 				randomness: try .generate(provider),
 				lifetimeCheck: .at(SessionTestSupport.now), psk: pskStore.resolver()
 			)
-			let sent = transition.takeOutput()
 			guard let welcome = sent.welcome else {
 				throw MLS.Combiner.Error.missingWelcome
 			}

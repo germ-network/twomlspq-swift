@@ -654,11 +654,10 @@ extension TwoMLSSession {
 		-> MLS.RFC9420.LeafNode
 	{
 		guard
-			let entry = group.tree.nonBlankLeaves().first(where: {
-				$0.index != group.myLeafIndex
-			})
+			let peer = group.roster.first(where: { $0.leaf != group.myLeafIndex }),
+			let leaf = try group.leafNode(at: peer.leaf)
 		else { throw TwoMLSError.unknownIdentity }
-		return try MLS.RFC9420.LeafNode(mlsEncoded: entry.record.encoded)
+		return leaf
 	}
 
 	/// A `HalfCreation` founding on `leafNode`, adding `peer`, with fresh

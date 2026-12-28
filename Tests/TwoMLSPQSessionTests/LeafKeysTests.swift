@@ -895,7 +895,7 @@ import Testing
 		let (alice, _) = try SessionTestSupport.establishedAndExchanged()
 		var mirror = try #require(alice.recvGroup)
 		let (freshSigningKey, freshSignatureKey) = try TwoMLSIdentity.mintSignatureKeypair()
-		let (message, _) = try mirror.classical.proposeUpdate(
+		let message = try mirror.classical.proposeUpdate(
 			SessionTestSupport.classicalProvider,
 			sign: MLS.RFC9420.signingClosure(
 				SessionTestSupport.classicalProvider,
@@ -903,7 +903,8 @@ import Testing
 			framing: .publicMessage,
 			newIdentity: MLS.RFC9420.NewSigningIdentity(
 				credential: .basic(identity: Data("alice-untracked".utf8)),
-				signatureKey: freshSignatureKey))
+				signatureKey: freshSignatureKey)
+		).message
 		let bytes = try message.mlsEncoded()
 		var withUntrackedUpdate = alice
 		withUntrackedUpdate.stagedUpdates.append(
@@ -998,7 +999,7 @@ import Testing
 		let (alice, _) = try SessionTestSupport.establishedAndExchanged()
 		var mirror = try #require(alice.recvGroup)
 		let (freshSigningKey, freshSignatureKey) = try TwoMLSIdentity.mintSignatureKeypair()
-		let (message, _) = try mirror.classical.proposeUpdate(
+		let message = try mirror.classical.proposeUpdate(
 			SessionTestSupport.classicalProvider,
 			sign: MLS.RFC9420.signingClosure(
 				SessionTestSupport.classicalProvider,
@@ -1006,7 +1007,8 @@ import Testing
 			framing: .publicMessage,
 			newIdentity: MLS.RFC9420.NewSigningIdentity(
 				credential: .basic(identity: Data("alice-untracked-pending".utf8)),
-				signatureKey: freshSignatureKey))
+				signatureKey: freshSignatureKey)
+		).message
 		let bytes = try message.mlsEncoded()
 		var withUntrackedPending = alice
 		withUntrackedPending.pendingProposal = (
@@ -1398,7 +1400,7 @@ import Testing
 			var bobPQ = try #require(bobMirror.pq)
 			let (freshSigningKey, freshSignatureKey) =
 				try TwoMLSIdentity.mintSignatureKeypair()
-			let (message, _) = try bobPQ.proposeUpdate(
+			let message = try bobPQ.proposeUpdate(
 				SessionTestSupport.pqProvider,
 				sign: MLS.RFC9420.signingClosure(
 					SessionTestSupport.pqProvider,
@@ -1407,7 +1409,7 @@ import Testing
 				newIdentity: MLS.RFC9420.NewSigningIdentity(
 					credential: .basic(identity: newBobID),
 					signatureKey: freshSignatureKey)
-			)
+			).message
 			bobMirror.pq = bobPQ
 			bob.recvGroup = bobMirror
 			try bob.leafKeys.recvPQ.stage(

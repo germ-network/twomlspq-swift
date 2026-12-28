@@ -149,7 +149,7 @@ import Testing
 				pqEpoch: epochUnbound)
 			var pskStore = MLS.Combiner.PSKStore()
 			pskStore.register(crossPSK)
-			let epoch0 = try MLS.RFC9420.Group.create(
+			var epoch0 = try MLS.RFC9420.Group.create(
 				classicalProvider, groupID: groupID, leafNode: mute.leafNode,
 				leafSecretKey: mute.leafSecretKey,
 				extensions: [
@@ -160,7 +160,7 @@ import Testing
 				epochSecret: SecretBytes(
 					randomByteCount: classicalProvider.hashSize),
 				lifetimeCheck: .at(SessionTestSupport.now))
-			let transition = try epoch0.committing(
+			let sent = try epoch0.commit(
 				classicalProvider,
 				proposals: [
 					.proposal(.add(alice.identity.keyPackage.classical)),
@@ -173,7 +173,6 @@ import Testing
 				randomness: try .generate(classicalProvider),
 				lifetimeCheck: .at(SessionTestSupport.now),
 				psk: pskStore.resolver())
-			let sent = transition.takeOutput()
 			guard let welcome = sent.welcome else {
 				throw MLS.Combiner.Error.missingWelcome
 			}

@@ -34,7 +34,7 @@ import TwoMLSPQCrypto
 	) {
 		var mirror = try #require(session.recvGroup)
 		let (freshSigningKey, freshSignatureKey) = try TwoMLSIdentity.mintSignatureKeypair()
-		let (message, _) = try mirror.classical.proposeUpdate(
+		let message = try mirror.classical.proposeUpdate(
 			SessionTestSupport.classicalProvider,
 			sign: MLS.RFC9420.signingClosure(
 				SessionTestSupport.classicalProvider,
@@ -43,7 +43,8 @@ import TwoMLSPQCrypto
 			framing: .publicMessage,
 			newIdentity: MLS.RFC9420.NewSigningIdentity(
 				credential: .basic(identity: session.identity.clientID),
-				signatureKey: freshSignatureKey))
+				signatureKey: freshSignatureKey)
+		).message
 		session.recvGroup = mirror
 		// This hand-built Update bypasses `prepareToEncrypt`, which never
 		// stages the fresh key itself — stage it so a later fold's
@@ -860,7 +861,7 @@ extension DeployedStateTests {
 		// approved-but-unframed Update folded by reference, PLUS an inline
 		// external PSK proposal the fold-only allow-list never permits
 		// (`expectedExternalPSKIDs: []`).
-		let sendGroupA = try #require(alice.sendGroup)
+		var sendGroupA = try #require(alice.sendGroup)
 		guard
 			case .publicMessage(let updatePub) = try MLS.RFC9420.Message(
 				mlsEncoded: built.framedMessage)
@@ -873,7 +874,7 @@ extension DeployedStateTests {
 		var proposalStore = MLS.RFC9420.ProposalStore()
 		let ref = try proposalStore.insert(verified, SessionTestSupport.classicalProvider)
 		let badCommitBytes = try withDeployedWireConventions { () throws -> Data in
-			let transition = try sendGroupA.classical.committing(
+			let sent = try sendGroupA.classical.commit(
 				SessionTestSupport.classicalProvider,
 				proposals: [
 					.reference(ref),
@@ -892,7 +893,7 @@ extension DeployedStateTests {
 				lifetimeCheck: .at(SessionTestSupport.now),
 				includePath: true, framing: .publicMessage,
 				psk: { _ in SecretBytes(randomByteCount: 32) })
-			return try transition.takeOutput().message.mlsEncoded()
+			return try sent.message.mlsEncoded()
 		}
 		let badStaple = Frames.encodeMlsMessageStaple(badCommitBytes)
 		// A throwaway carrier frame, only to get a genuine proposal/app

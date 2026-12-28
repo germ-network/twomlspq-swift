@@ -92,8 +92,8 @@ import Testing
 	@available(iOS 26, macOS 26, *)
 	private func peerLeaf(in group: MLS.RFC9420.Group) throws -> MLS.RFC9420.LeafNode {
 		let entry = try #require(
-			group.tree.nonBlankLeaves().first { $0.index != group.myLeafIndex })
-		return try MLS.RFC9420.LeafNode(mlsEncoded: entry.record.encoded)
+			group.roster.first { $0.leaf != group.myLeafIndex })
+		return try #require(try group.leafNode(at: entry.leaf))
 	}
 
 	/// The credential a sealed `0x1B` Upd′ frame's proposal presents,
@@ -138,7 +138,7 @@ import Testing
 		var mirror = try #require(proposer.recvGroup)
 		var pq = try #require(mirror.pq)
 		let (freshSigningKey, freshSignatureKey) = try TwoMLSIdentity.mintSignatureKeypair()
-		let (message, _) = try pq.proposeUpdate(
+		let message = try pq.proposeUpdate(
 			SessionTestSupport.pqProvider,
 			sign: MLS.RFC9420.signingClosure(
 				SessionTestSupport.pqProvider,
@@ -146,7 +146,8 @@ import Testing
 			framing: .publicMessage,
 			newIdentity: MLS.RFC9420.NewSigningIdentity(
 				credential: .basic(identity: newID), signatureKey: freshSignatureKey
-			))
+			)
+		).message
 		mirror.pq = pq
 		proposer.recvGroup = mirror
 		try proposer.leafKeys.recvPQ.stage(
@@ -187,12 +188,12 @@ import Testing
 			Issue.record("expected a publicMessage-framed Upd′")
 			throw TwoMLSError.malformedSideBandMessage
 		}
-		let sendPQ = try #require(committer.sendGroup?.pq)
+		var sendPQ = try #require(committer.sendGroup?.pq)
 		let verified = try sendPQ.verifying(SessionTestSupport.pqProvider, proposal: updPub)
 		var proposalStore = MLS.RFC9420.ProposalStore()
 		let ref = try proposalStore.insert(verified, SessionTestSupport.pqProvider)
 		let (freshSigningKey, freshSignatureKey) = try TwoMLSIdentity.mintSignatureKeypair()
-		let transition = try sendPQ.committing(
+		let sent = try sendPQ.commit(
 			SessionTestSupport.pqProvider, proposals: [.reference(ref)],
 			proposalStore: proposalStore,
 			sign: MLS.RFC9420.signingClosure(
@@ -204,7 +205,6 @@ import Testing
 			newIdentity: MLS.RFC9420.NewSigningIdentity(
 				credential: .basic(identity: committerNewID),
 				signatureKey: freshSignatureKey))
-		let sent = transition.takeOutput()
 		let commitBytes = try sent.message.mlsEncoded()
 		let pending = sent.takePending()
 		let advanced = try pending.apply(onto: sendPQ)

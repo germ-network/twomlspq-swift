@@ -37,10 +37,9 @@ import TwoMLSPQCrypto
 
 		let committerSend = try #require(received.sendGroup).classical
 		let aliceLeafIndex = try #require(
-			committerSend.tree.nonBlankLeaves()
-				.first { $0.index != committerSend.myLeafIndex }?.index)
-		let realLeafRecord = try #require(committerSend.tree.leaf(at: aliceLeafIndex))
-		let realLeaf = try MLS.RFC9420.LeafNode(mlsEncoded: realLeafRecord.encoded)
+			committerSend.roster
+				.first { $0.leaf != committerSend.myLeafIndex }?.leaf)
+		let realLeaf = try #require(try committerSend.leafNode(at: aliceLeafIndex))
 		guard case .basic(let aliceID) = realLeaf.credential else {
 			Issue.record("expected a Basic credential")
 			throw TwoMLSError.unsupportedCredential

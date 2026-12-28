@@ -23,8 +23,8 @@ import Testing
 	@available(iOS 26, macOS 26, *)
 	private func peerLeaf(in group: MLS.RFC9420.Group) throws -> MLS.RFC9420.LeafNode {
 		let entry = try #require(
-			group.tree.nonBlankLeaves().first { $0.index != group.myLeafIndex })
-		return try MLS.RFC9420.LeafNode(mlsEncoded: entry.record.encoded)
+			group.roster.first { $0.leaf != group.myLeafIndex })
+		return try #require(try group.leafNode(at: entry.leaf))
 	}
 
 	/// Both parties rotate before either PQ leaf has moved, under the

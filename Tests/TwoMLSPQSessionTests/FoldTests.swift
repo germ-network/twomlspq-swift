@@ -316,10 +316,11 @@ import TwoMLSPQCrypto
 			Issue.record("expected alice to be established")
 			return
 		}
-		let (ownUpdateMessage, _) = try sendGroupA.classical.proposeUpdate(
+		let ownUpdateMessage = try sendGroupA.classical.proposeUpdate(
 			SessionTestSupport.classicalProvider,
 			signingKey: try alice.sendClassicalSigningKey(),
-			framing: .publicMessage)
+			framing: .publicMessage
+		).message
 		let ownUpdateBytes = try ownUpdateMessage.mlsEncoded()
 
 		_ = try bob.prepareToEncrypt()
@@ -375,7 +376,7 @@ import TwoMLSPQCrypto
 		let offer = try surfaceOffer(from: &bob, to: &alice)
 		_ = try alice.queueProposal(digest: offer.digest)
 
-		guard let sendGroupA = alice.sendGroup else {
+		guard var sendGroupA = alice.sendGroup else {
 			Issue.record("expected alice to be established")
 			return
 		}
@@ -394,7 +395,7 @@ import TwoMLSPQCrypto
 			let ref = try proposalStore.insert(
 				verified, SessionTestSupport.classicalProvider)
 
-			let transition = try sendGroupA.classical.committing(
+			let sent = try sendGroupA.classical.commit(
 				SessionTestSupport.classicalProvider,
 				proposals: [
 					.reference(ref),
@@ -405,7 +406,7 @@ import TwoMLSPQCrypto
 				randomness: try .generate(SessionTestSupport.classicalProvider),
 				lifetimeCheck: .at(SessionTestSupport.now),
 				includePath: true, framing: .publicMessage)
-			return try transition.takeOutput().message.mlsEncoded()
+			return try sent.message.mlsEncoded()
 		}
 
 		let badStaple = Frames.encodeMlsMessageStaple(badCommitBytes)
@@ -449,7 +450,7 @@ import TwoMLSPQCrypto
 		let offer = try surfaceOffer(from: &bob, to: &alice)
 		try alice.queueProposal(digest: offer.digest)
 
-		guard let sendGroupA = alice.sendGroup else {
+		guard var sendGroupA = alice.sendGroup else {
 			Issue.record("expected alice to be established")
 			return
 		}
@@ -475,7 +476,7 @@ import TwoMLSPQCrypto
 			let ref = try proposalStore.insert(
 				verified, SessionTestSupport.classicalProvider)
 
-			let transition = try sendGroupA.classical.committing(
+			let sent = try sendGroupA.classical.commit(
 				SessionTestSupport.classicalProvider,
 				proposals: [
 					.reference(ref),
@@ -489,7 +490,7 @@ import TwoMLSPQCrypto
 				psk: { identifier in
 					identifier == forgedIdentifier ? forgedSecret : nil
 				})
-			return try transition.takeOutput().message.mlsEncoded()
+			return try sent.message.mlsEncoded()
 		}
 
 		let badStaple = Frames.encodeMlsMessageStaple(badCommitBytes)
@@ -533,7 +534,7 @@ import TwoMLSPQCrypto
 		let freshSigningKey = try MLS.SignatureSecretKey(sk.rawRepresentation)
 		let freshSignatureKey = MLS.SignaturePublicKey(sk.publicKey.rawRepresentation)
 
-		let (message, _) = try mirror.classical.proposeUpdate(
+		let message = try mirror.classical.proposeUpdate(
 			SessionTestSupport.classicalProvider,
 			sign: MLS.RFC9420.signingClosure(
 				SessionTestSupport.classicalProvider,
@@ -541,7 +542,8 @@ import TwoMLSPQCrypto
 			framing: .publicMessage,
 			newIdentity: MLS.RFC9420.NewSigningIdentity(
 				credential: .basic(identity: bob.identity.clientID),
-				signatureKey: freshSignatureKey))
+				signatureKey: freshSignatureKey)
+		).message
 		bob.recvGroup = mirror
 		// This hand-built rotation bypasses `prepareToEncrypt`, which would
 		// normally stage the fresh key itself — stage it here so a later
@@ -616,7 +618,7 @@ import TwoMLSPQCrypto
 				message: rotatingMessage
 			))
 
-		guard let sendGroupA = alice.sendGroup else {
+		guard var sendGroupA = alice.sendGroup else {
 			Issue.record("expected alice to be established")
 			return
 		}
@@ -640,7 +642,7 @@ import TwoMLSPQCrypto
 			let ref = try proposalStore.insert(
 				verified, SessionTestSupport.classicalProvider)
 
-			let transition = try sendGroupA.classical.committing(
+			let sent = try sendGroupA.classical.commit(
 				SessionTestSupport.classicalProvider,
 				proposals: [.reference(ref)],
 				proposalStore: proposalStore,
@@ -648,10 +650,8 @@ import TwoMLSPQCrypto
 				randomness: try .generate(SessionTestSupport.classicalProvider),
 				lifetimeCheck: .at(SessionTestSupport.now),
 				includePath: true, framing: .publicMessage)
-			let adopted = transition.group
-			let sent = transition.takeOutput()
 			let commitBytes = try sent.message.mlsEncoded()
-			let advanced = try sent.takePending().apply(onto: adopted)
+			let advanced = try sent.takePending().apply(onto: sendGroupA.classical)
 			var postFold = advanced.group
 			let appPM = try postFold.protect(
 				SessionTestSupport.classicalProvider,
@@ -694,16 +694,14 @@ import TwoMLSPQCrypto
 		}
 
 		func commitOnce(_ group: inout MLS.RFC9420.Group) throws -> Data {
-			let transition = try group.committing(
+			let sent = try group.commit(
 				SessionTestSupport.classicalProvider, proposals: [],
 				signingKey: try alice.sendClassicalSigningKey(),
 				randomness: try .generate(SessionTestSupport.classicalProvider),
 				lifetimeCheck: .at(SessionTestSupport.now),
 				includePath: true, framing: .publicMessage)
-			let adopted = transition.group
-			let sent = transition.takeOutput()
 			let commitBytes = try sent.message.mlsEncoded()
-			let advanced = try sent.takePending().apply(onto: adopted)
+			let advanced = try sent.takePending().apply(onto: group)
 			group = advanced.group
 			return commitBytes
 		}

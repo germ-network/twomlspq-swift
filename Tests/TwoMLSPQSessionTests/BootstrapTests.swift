@@ -44,17 +44,15 @@ import TwoMLSPQCrypto
 		let bobPQ = try #require(bob.sendGroup?.pq)
 		#expect(alicePQ.context.epoch == 1)
 		#expect(bobPQ.context.epoch == 1)
-		#expect(alicePQ.tree.nonBlankLeaves().count == 2)
-		#expect(bobPQ.tree.nonBlankLeaves().count == 2)
+		#expect(alicePQ.roster.count == 2)
+		#expect(bobPQ.roster.count == 2)
 
 		// `foundPQHalf`'s founding commit is pathless, so the root parent (node
 		// 1) stays blank on both sides. Asserted before any A.5 rekey, whose
 		// forced UpdatePath would refill it. leafCount pinned so `isBlank(at:
 		// 1)` cannot pass vacuously out of range.
-		#expect(bobPQ.tree.leafCount.value == 2)
-		#expect(bobPQ.tree.isBlank(at: 1))
-		#expect(alicePQ.tree.leafCount.value == 2)
-		#expect(alicePQ.tree.isBlank(at: 1))
+		#expect(try SessionTestSupport.creatorLeafIsAsFounded(bobPQ))
+		#expect(try SessionTestSupport.creatorLeafIsAsFounded(alicePQ))
 
 		let infoRaw = try MLS.Combiner.APQInfo.read(
 			fromExtensionsOf: alicePQ.context,
@@ -344,13 +342,14 @@ import TwoMLSPQCrypto
 								.deployed.apqComponentID
 						).mlsEncoded()))
 			]
-			let transition = try sendPQ.committing(
+			var sendPQ = sendPQ
+			let sent = try sendPQ.commit(
 				SessionTestSupport.pqProvider, proposals: proposals,
 				signingKey: signingKey,
 				randomness: try .generate(SessionTestSupport.pqProvider),
 				lifetimeCheck: .at(SessionTestSupport.now),
 				includePath: false, framing: .publicMessage, psk: { _ in nil })
-			return try transition.takeOutput().message.mlsEncoded()
+			return try sent.message.mlsEncoded()
 		}
 	}
 
@@ -361,7 +360,7 @@ import TwoMLSPQCrypto
 		alice: TwoMLSSession, aliceIdentity: TwoMLSIdentity, owed: OwedBind
 	) throws -> Data {
 		try withDeployedWireConventions {
-			let sendClassical = try #require(alice.sendGroup?.classical)
+			var sendClassical = try #require(alice.sendGroup?.classical)
 			let attestation = MLS.Combiner.ApqInfoUpdate(
 				tEpoch: owed.tEpoch, pqEpoch: owed.pqEpoch)
 			let proposals: [MLS.RFC9420.ProposalOrRef] = [
@@ -373,13 +372,13 @@ import TwoMLSPQCrypto
 								.deployed.apqComponentID
 						).mlsEncoded()))
 			]
-			let transition = try sendClassical.committing(
+			let sent = try sendClassical.commit(
 				SessionTestSupport.classicalProvider, proposals: proposals,
 				signingKey: try alice.sendClassicalSigningKey(),
 				randomness: try .generate(SessionTestSupport.classicalProvider),
 				lifetimeCheck: .at(SessionTestSupport.now),
 				includePath: true, framing: .publicMessage, psk: { _ in nil })
-			return try transition.takeOutput().message.mlsEncoded()
+			return try sent.message.mlsEncoded()
 		}
 	}
 
@@ -556,7 +555,7 @@ import TwoMLSPQCrypto
 		attestationCount: Int
 	) throws -> Data {
 		try withDeployedWireConventions {
-			let sendClassical = try #require(alice.sendGroup?.classical)
+			var sendClassical = try #require(alice.sendGroup?.classical)
 			var pqForExport = try #require(alice.sendGroup?.pq)
 			let apqPSK = try MLS.Combiner.ExportedPsk.export(
 				from: &pqForExport, SessionTestSupport.pqProvider,
@@ -585,13 +584,13 @@ import TwoMLSPQCrypto
 							).mlsEncoded())))
 			}
 
-			let transition = try sendClassical.committing(
+			let sent = try sendClassical.commit(
 				SessionTestSupport.classicalProvider, proposals: proposals,
 				signingKey: try alice.sendClassicalSigningKey(),
 				randomness: try .generate(SessionTestSupport.classicalProvider),
 				lifetimeCheck: .at(SessionTestSupport.now),
 				includePath: true, framing: .publicMessage, psk: store.resolver())
-			return try transition.takeOutput().message.mlsEncoded()
+			return try sent.message.mlsEncoded()
 		}
 	}
 
@@ -736,10 +735,11 @@ import TwoMLSPQCrypto
 					})),
 		]
 
-		let (proposalMessage, _) = try recv.classical.proposeUpdate(
+		let proposalMessage = try recv.classical.proposeUpdate(
 			SessionTestSupport.classicalProvider,
 			signingKey: try alice.recvClassicalSigningKey(),
-			framing: .publicMessage)
+			framing: .publicMessage
+		).message
 		let proposalBytes = try proposalMessage.mlsEncoded()
 		let proposalHash = try SessionTestSupport.classicalProvider.hash(proposalBytes)
 
@@ -749,7 +749,7 @@ import TwoMLSPQCrypto
 		// hands back only the `Copyable` results needed outside it.
 		let (commitBytes, advancedClassical): (Data, MLS.RFC9420.Group) =
 			try withDeployedWireConventions {
-				let transition = try send.classical.committing(
+				let sent = try send.classical.commit(
 					SessionTestSupport.classicalProvider, proposals: proposals,
 					signingKey: try alice.sendClassicalSigningKey(),
 					randomness: try .generate(
@@ -757,10 +757,8 @@ import TwoMLSPQCrypto
 					lifetimeCheck: .at(SessionTestSupport.now),
 					includePath: true, framing: .publicMessage,
 					psk: store.resolver())
-				let adopted = transition.group
-				let sent = transition.takeOutput()
 				let bytes = try sent.message.mlsEncoded()
-				let advanced = try sent.takePending().apply(onto: adopted)
+				let advanced = try sent.takePending().apply(onto: send.classical)
 				return (bytes, advanced.group)
 			}
 		send.classical = advancedClassical

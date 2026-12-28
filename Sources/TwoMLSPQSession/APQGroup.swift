@@ -164,7 +164,7 @@ extension APQGroup {
 			var pskStore = MLS.Combiner.PSKStore()
 			pskStore.register(crossPSK)
 
-			let epoch0 = try MLS.RFC9420.Group.create(
+			var epoch0 = try MLS.RFC9420.Group.create(
 				provider, groupID: founder.groupID, leafNode: founder.leafNode,
 				leafSecretKey: founder.leafSecretKey,
 				extensions: classicalExtensions,
@@ -174,22 +174,20 @@ extension APQGroup {
 				.proposal(crossPSK.proposal(nonce: nonce)),
 			]
 			try TwoPartyRules.validateCreationProposals(proposals)
-			let transition = try epoch0.committing(
+			let sent = try epoch0.commit(
 				provider, proposals: proposals, signingKey: founder.signingKey,
 				randomness: founder.randomness, lifetimeCheck: lifetimeCheck,
 				includePath: false,
 				psk: pskStore.resolver())
-			return try withTransitionHandoff(transition) { adopted, sent in
-				guard let welcome = sent.welcome else {
-					throw MLS.Combiner.Error.missingWelcome
-				}
-				let advanced = try sent.takePending().apply(onto: adopted)
-
-				let group = APQGroup(
-					classical: advanced.group, pq: nil, pskStore: pskStore,
-					codepoints: codepoints)
-				return (group, welcome)
+			guard let welcome = sent.welcome else {
+				throw MLS.Combiner.Error.missingWelcome
 			}
+			let advanced = try sent.takePending().apply(onto: epoch0)
+
+			let group = APQGroup(
+				classical: advanced.group, pq: nil, pskStore: pskStore,
+				codepoints: codepoints)
+			return (group, welcome)
 		}
 	}
 
@@ -326,7 +324,7 @@ extension APQGroup {
 extension APQGroup {
 	/// Non-blank leaf count — `TwoPartyRules.ensureTwoParty`'s reading of
 	/// either half.
-	var classicalRosterCount: Int { classical.tree.nonBlankLeaves().count }
+	var classicalRosterCount: Int { classical.roster.count }
 }
 
 // MARK: - §A.3 PQ bootstrap: Group_B.pq create-with-member and join
@@ -375,7 +373,7 @@ extension APQGroup {
 			let mirrorExtension = try mirrorInfo.asExtension(
 				type: codepoints.apqInfoExtensionType)
 
-			let epoch0 = try MLS.RFC9420.Group.create(
+			var epoch0 = try MLS.RFC9420.Group.create(
 				pqProvider, groupID: pqGroupID, leafNode: ownPQLeaf,
 				leafSecretKey: ownPQLeafSecret, extensions: [mirrorExtension],
 				epochSecret: epochSecret, lifetimeCheck: lifetimeCheck)
@@ -384,19 +382,17 @@ extension APQGroup {
 				.proposal(.add(peerBootstrapKP))
 			]
 			try TwoPartyRules.validateCreationProposals(proposals)
-			let transition = try epoch0.committing(
+			let sent = try epoch0.commit(
 				pqProvider, proposals: proposals, signingKey: signingKey,
 				randomness: randomness, lifetimeCheck: lifetimeCheck,
 				includePath: false,
 				psk: { _ in nil })
-			return try withTransitionHandoff(transition) { adopted, sent in
-				guard let welcome = sent.welcome else {
-					throw MLS.Combiner.Error.missingWelcome
-				}
-				let advanced = try sent.takePending().apply(onto: adopted)
-
-				return (advanced.group, welcome)
+			guard let welcome = sent.welcome else {
+				throw MLS.Combiner.Error.missingWelcome
 			}
+			let advanced = try sent.takePending().apply(onto: epoch0)
+
+			return (advanced.group, welcome)
 		}
 	}
 
