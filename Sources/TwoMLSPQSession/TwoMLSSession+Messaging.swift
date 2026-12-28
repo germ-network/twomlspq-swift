@@ -924,6 +924,8 @@ extension TwoMLSSession {
 			return try classical.unprotect(provider, message: message)
 		} catch MLS.RFC9420.GroupError.messageFromUnretainedEpoch(let epoch) {
 			throw TwoMLSError.messageFromUnretainedEpoch(epoch: epoch)
+		} catch MLS.RFC9420.GroupError.wrongContentType {
+			throw TwoMLSError.unprotectedContentNotApplication
 		}
 	}
 
