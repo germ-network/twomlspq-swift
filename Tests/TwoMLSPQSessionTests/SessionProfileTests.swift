@@ -352,12 +352,8 @@ import TwoMLSPQCrypto
 				_ = try bob.prepareToEncrypt()
 				let send = try #require(bob.sendGroup).classical
 				let aliceIndex = try #require(
-					send.tree.nonBlankLeaves().first {
-						$0.index != send.myLeafIndex
-					}?.index)
-				var leaf = try MLS.RFC9420.LeafNode(
-					mlsEncoded: try #require(send.tree.leaf(at: aliceIndex))
-						.encoded)
+					send.roster.first { $0.leaf != send.myLeafIndex }?.leaf)
+				var leaf = try #require(try send.leafNode(at: aliceIndex))
 				leaf.encryptionKey = try classicalProvider.hpkeGenerateKeyPair().1
 				leaf.capabilities = TwoMLSIdentity.leafCapabilities
 				leaf.source = .update

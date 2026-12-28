@@ -175,10 +175,9 @@ import TwoMLSPQCrypto
 
 		let committerSend = try #require(received.sendGroup).classical
 		let aliceLeafIndex = try #require(
-			committerSend.tree.nonBlankLeaves()
-				.first { $0.index != committerSend.myLeafIndex }?.index)
-		let realLeafRecord = try #require(committerSend.tree.leaf(at: aliceLeafIndex))
-		let realLeaf = try MLS.RFC9420.LeafNode(mlsEncoded: realLeafRecord.encoded)
+			committerSend.roster
+				.first { $0.leaf != committerSend.myLeafIndex }?.leaf)
+		let realLeaf = try #require(try committerSend.leafNode(at: aliceLeafIndex))
 
 		let (_, rogueEncryptionKey) = try provider.hpkeGenerateKeyPair()
 		var rogueLeaf = realLeaf
@@ -425,7 +424,7 @@ import TwoMLSPQCrypto
 			var pq = try #require(mirror.pq)
 			let (freshSigningKey, freshSignatureKey) =
 				try TwoMLSIdentity.mintSignatureKeypair()
-			let (message, _) = try pq.proposeUpdate(
+			let message = try pq.proposeUpdate(
 				SessionTestSupport.pqProvider,
 				sign: MLS.RFC9420.signingClosure(
 					SessionTestSupport.pqProvider,
@@ -433,7 +432,8 @@ import TwoMLSPQCrypto
 				framing: .publicMessage,
 				newIdentity: MLS.RFC9420.NewSigningIdentity(
 					credential: .basic(identity: bob.identity.clientID),
-					signatureKey: freshSignatureKey))
+					signatureKey: freshSignatureKey)
+			).message
 			// Swap in rogue capabilities on the already-signed leaf node —
 			// mirrors the offer-approval/fold-commit forged-leaf technique one layer down (a PQ
 			// proposal instead of classical).
@@ -589,7 +589,7 @@ import TwoMLSPQCrypto
 			var pskStore = MLS.Combiner.PSKStore()
 			pskStore.register(crossPSK)
 
-			let epoch0 = try MLS.RFC9420.Group.create(
+			var epoch0 = try MLS.RFC9420.Group.create(
 				provider, groupID: groupID,
 				leafNode: creatorKP.leafNode, leafSecretKey: leafSecretKey,
 				extensions: [infoExtension],
@@ -602,12 +602,11 @@ import TwoMLSPQCrypto
 						nonce: provider.randomBytes(provider.hashSize))),
 			]
 			try TwoPartyRules.validateCreationProposals(proposals)
-			let transition = try epoch0.committing(
+			let sent = try epoch0.commit(
 				provider, proposals: proposals, signingKey: signingKey,
 				randomness: try .generate(provider),
 				lifetimeCheck: .at(SessionTestSupport.now), psk: pskStore.resolver()
 			)
-			let sent = transition.takeOutput()
 			guard let welcome = sent.welcome else {
 				throw MLS.Combiner.Error.missingWelcome
 			}

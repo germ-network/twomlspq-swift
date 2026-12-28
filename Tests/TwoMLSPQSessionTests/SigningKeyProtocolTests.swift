@@ -81,7 +81,7 @@ import Testing
 		var mirror = try #require(proposer.recvGroup)
 		var pq = try #require(mirror.pq)
 		let (freshSigningKey, freshSignatureKey) = try TwoMLSIdentity.mintSignatureKeypair()
-		let (message, _) = try pq.proposeUpdate(
+		let message = try pq.proposeUpdate(
 			SessionTestSupport.pqProvider,
 			sign: MLS.RFC9420.signingClosure(
 				SessionTestSupport.pqProvider,
@@ -89,7 +89,8 @@ import Testing
 			framing: .publicMessage,
 			newIdentity: MLS.RFC9420.NewSigningIdentity(
 				credential: .basic(identity: newID), signatureKey: freshSignatureKey
-			))
+			)
+		).message
 		mirror.pq = pq
 		proposer.recvGroup = mirror
 		// This hand-built Upd′ bypasses `pqRekeyBegin`, which would mint and
@@ -112,7 +113,7 @@ import Testing
 		var mirror = try #require(proposer.recvGroup)
 		var pq = try #require(mirror.pq)
 		let (freshSigningKey, freshSignatureKey) = try TwoMLSIdentity.mintSignatureKeypair()
-		let (message, _) = try pq.proposeUpdate(
+		let message = try pq.proposeUpdate(
 			SessionTestSupport.pqProvider,
 			sign: MLS.RFC9420.signingClosure(
 				SessionTestSupport.pqProvider,
@@ -121,7 +122,8 @@ import Testing
 			newIdentity: MLS.RFC9420.NewSigningIdentity(
 				credential: .basic(identity: newID), signatureKey: freshSignatureKey
 			),
-			authenticatedData: authenticatedData)
+			authenticatedData: authenticatedData
+		).message
 		mirror.pq = pq
 		proposer.recvGroup = mirror
 		// Same reasoning as `handBuildPQLeafMoveUpd` — stage the fresh key
@@ -150,17 +152,17 @@ import Testing
 			Issue.record("expected a publicMessage-framed Upd′")
 			throw TwoMLSError.malformedSideBandMessage
 		}
-		let sendPQ = try #require(committer.sendGroup?.pq)
+		var sendPQ = try #require(committer.sendGroup?.pq)
 		let verified = try sendPQ.verifying(SessionTestSupport.pqProvider, proposal: updPub)
 		var proposalStore = MLS.RFC9420.ProposalStore()
 		let ref = try proposalStore.insert(verified, SessionTestSupport.pqProvider)
-		let transition = try sendPQ.committing(
+		let sent = try sendPQ.commit(
 			SessionTestSupport.pqProvider, proposals: [.reference(ref)],
 			proposalStore: proposalStore, signingKey: try committer.sendPQSigningKey(),
 			randomness: try .generate(SessionTestSupport.pqProvider),
 			lifetimeCheck: .at(SessionTestSupport.now), includePath: true,
 			framing: .publicMessage)
-		return Frames.encodePQRekeyCommit(try transition.takeOutput().message.mlsEncoded())
+		return Frames.encodePQRekeyCommit(try sent.message.mlsEncoded())
 	}
 
 	/// `handBuildPQRekeyCommit`, but the COMMITTER's own leaf ALSO carries a
@@ -183,12 +185,12 @@ import Testing
 			Issue.record("expected a publicMessage-framed Upd′")
 			throw TwoMLSError.malformedSideBandMessage
 		}
-		let sendPQ = try #require(committer.sendGroup?.pq)
+		var sendPQ = try #require(committer.sendGroup?.pq)
 		let verified = try sendPQ.verifying(SessionTestSupport.pqProvider, proposal: updPub)
 		var proposalStore = MLS.RFC9420.ProposalStore()
 		let ref = try proposalStore.insert(verified, SessionTestSupport.pqProvider)
 		let (freshSigningKey, freshSignatureKey) = try TwoMLSIdentity.mintSignatureKeypair()
-		let transition = try sendPQ.committing(
+		let sent = try sendPQ.commit(
 			SessionTestSupport.pqProvider, proposals: [.reference(ref)],
 			proposalStore: proposalStore,
 			sign: MLS.RFC9420.signingClosure(
@@ -200,7 +202,7 @@ import Testing
 			newIdentity: MLS.RFC9420.NewSigningIdentity(
 				credential: .basic(identity: committerNewID),
 				signatureKey: freshSignatureKey))
-		return Frames.encodePQRekeyCommit(try transition.takeOutput().message.mlsEncoded())
+		return Frames.encodePQRekeyCommit(try sent.message.mlsEncoded())
 	}
 
 	/// Hand-builds a rotating `Upd(self)` from `proposer`'s CURRENT leaf
@@ -218,7 +220,7 @@ import Testing
 		var mirror = try #require(proposer.recvGroup)
 		let currentSigningKey = try proposer.recvClassicalSigningKey()
 		let (freshSigningKey, freshSignatureKey) = try TwoMLSIdentity.mintSignatureKeypair()
-		let (message, _) = try mirror.classical.proposeUpdate(
+		let message = try mirror.classical.proposeUpdate(
 			SessionTestSupport.classicalProvider,
 			sign: MLS.RFC9420.signingClosure(
 				SessionTestSupport.classicalProvider,
@@ -226,7 +228,8 @@ import Testing
 			framing: .publicMessage,
 			newIdentity: MLS.RFC9420.NewSigningIdentity(
 				credential: .basic(identity: newID), signatureKey: freshSignatureKey
-			))
+			)
+		).message
 		proposer.recvGroup = mirror
 		// Stage the fresh key even though this offer is never folded back
 		// onto `proposer` within this test.

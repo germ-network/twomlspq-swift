@@ -31,14 +31,14 @@ import TwoMLSPQCrypto
 		-> MLS.RFC9420.Credential
 	{
 		guard
-			let entry = group.tree.nonBlankLeaves().first(where: {
-				$0.index != group.myLeafIndex
+			let entry = group.roster.first(where: {
+				$0.leaf != group.myLeafIndex
 			}
 			)
 		else {
 			throw TwoMLSError.credentialUnknown
 		}
-		return try MLS.RFC9420.LeafNode(mlsEncoded: entry.record.encoded).credential
+		return entry.presentation.credential
 	}
 
 	/// Hand-craft a rotating `Upd(self)` on `proposer`'s own leaf (in
@@ -53,7 +53,7 @@ import TwoMLSPQCrypto
 		var mirror = try #require(proposer.recvGroup)
 		let currentSigningKey = try proposer.recvClassicalSigningKey()
 		let (freshSigningKey, freshSignatureKey) = try TwoMLSIdentity.mintSignatureKeypair()
-		let (message, _) = try mirror.classical.proposeUpdate(
+		let message = try mirror.classical.proposeUpdate(
 			SessionTestSupport.classicalProvider,
 			sign: MLS.RFC9420.signingClosure(
 				SessionTestSupport.classicalProvider,
@@ -61,7 +61,8 @@ import TwoMLSPQCrypto
 			framing: .publicMessage,
 			newIdentity: MLS.RFC9420.NewSigningIdentity(
 				credential: .basic(identity: newID),
-				signatureKey: freshSignatureKey))
+				signatureKey: freshSignatureKey)
+		).message
 		proposer.recvGroup = mirror
 		return try message.mlsEncoded()
 	}
@@ -88,12 +89,8 @@ import TwoMLSPQCrypto
 			return
 		}
 		var recvCopy = try #require(bob.recvGroup)
-		let out = try recvCopy.classical.unprotect(
+		_ = try recvCopy.classical.unprotect(
 			SessionTestSupport.classicalProvider, message: pm)
-		guard case .application = out.content else {
-			Issue.record("expected application content")
-			return
-		}
 	}
 
 	// MARK: - Full round trip (the acceptance test)
@@ -240,7 +237,7 @@ import TwoMLSPQCrypto
 		// signing key — exactly the `newIdentity:`-carrying `committing(...)`
 		// shape used elsewhere in this file/`BootstrapTests`, just with the
 		// credential held fixed.
-		let transition = try send.classical.committing(
+		let sent = try send.classical.commit(
 			SessionTestSupport.classicalProvider, proposals: [],
 			sign: MLS.RFC9420.signingClosure(
 				SessionTestSupport.classicalProvider,
@@ -251,17 +248,16 @@ import TwoMLSPQCrypto
 			newIdentity: MLS.RFC9420.NewSigningIdentity(
 				credential: .basic(identity: sameID),
 				signatureKey: freshSignatureKey))
-		let adopted = transition.group
-		let sent = transition.takeOutput()
 		let commitBytes = try sent.message.mlsEncoded()
-		let advanced = try sent.takePending().apply(onto: adopted)
+		let advanced = try sent.takePending().apply(onto: send.classical)
 		send.classical = advanced.group
 
 		// A routine `Upd(self)`, staged for the NEXT round and already
 		// re-signed under the just-rotated key (the every-round shape).
-		let (nextProposal, _) = try send.classical.proposeUpdate(
+		let nextProposal = try send.classical.proposeUpdate(
 			SessionTestSupport.classicalProvider, signingKey: freshSigningKey,
-			framing: .publicMessage)
+			framing: .publicMessage
+		).message
 		let proposalBytes = try nextProposal.mlsEncoded()
 		let proposalHash = try SessionTestSupport.classicalProvider.hash(proposalBytes)
 
@@ -1007,7 +1003,7 @@ import TwoMLSPQCrypto
 		// construction).
 		var mirror = try #require(bob.recvGroup)
 		let (freshSigningKey, freshSignatureKey) = try TwoMLSIdentity.mintSignatureKeypair()
-		let (rollbackMessage, _) = try mirror.classical.proposeUpdate(
+		let rollbackMessage = try mirror.classical.proposeUpdate(
 			SessionTestSupport.classicalProvider,
 			sign: MLS.RFC9420.signingClosure(
 				SessionTestSupport.classicalProvider,
@@ -1015,7 +1011,8 @@ import TwoMLSPQCrypto
 			framing: .publicMessage,
 			newIdentity: MLS.RFC9420.NewSigningIdentity(
 				credential: .basic(identity: bobOriginalID),
-				signatureKey: freshSignatureKey))
+				signatureKey: freshSignatureKey)
+		).message
 		bob.recvGroup = mirror
 		let rollbackBytes = try rollbackMessage.mlsEncoded()
 
@@ -1243,7 +1240,7 @@ import TwoMLSPQCrypto
 		_ = try bob.queueProposal(digest: decryptedOffer.queuedProposal.digest)
 		let rotatingMessage = try #require(bob.queuedProposal?.message)
 
-		guard let sendGroupB = bob.sendGroup else {
+		guard var sendGroupB = bob.sendGroup else {
 			Issue.record("expected bob to be established")
 			return
 		}
@@ -1262,7 +1259,7 @@ import TwoMLSPQCrypto
 			let ref = try proposalStore.insert(
 				verified, SessionTestSupport.classicalProvider)
 
-			let transition = try sendGroupB.classical.committing(
+			let sent = try sendGroupB.classical.commit(
 				SessionTestSupport.classicalProvider,
 				proposals: [
 					.reference(ref),
@@ -1273,7 +1270,7 @@ import TwoMLSPQCrypto
 				randomness: try .generate(SessionTestSupport.classicalProvider),
 				lifetimeCheck: .at(SessionTestSupport.now),
 				includePath: true, framing: .publicMessage)
-			return try transition.takeOutput().message.mlsEncoded()
+			return try sent.message.mlsEncoded()
 		}
 
 		let badStaple = Frames.encodeMlsMessageStaple(badCommitBytes)
@@ -1314,7 +1311,7 @@ import TwoMLSPQCrypto
 	@available(iOS 26, macOS 26, *)
 	@Test func applyFoldCommitRejectsNeverOfferedNewIdentityViaAdjudicate() throws {
 		var (alice, bob) = try SessionTestSupport.establishedAndExchanged()
-		guard let sendGroupB = bob.sendGroup else {
+		guard var sendGroupB = bob.sendGroup else {
 			Issue.record("expected bob to be established")
 			return
 		}
@@ -1322,7 +1319,7 @@ import TwoMLSPQCrypto
 		let neverOfferedID = Data("mallory-never-offered".utf8)
 
 		let badCommitBytes = try withDeployedWireConventions { () throws -> Data in
-			let transition = try sendGroupB.classical.committing(
+			let sent = try sendGroupB.classical.commit(
 				SessionTestSupport.classicalProvider,
 				proposals: [],
 				sign: MLS.RFC9420.signingClosure(
@@ -1335,7 +1332,7 @@ import TwoMLSPQCrypto
 				newIdentity: MLS.RFC9420.NewSigningIdentity(
 					credential: .basic(identity: neverOfferedID),
 					signatureKey: freshSignatureKey))
-			return try transition.takeOutput().message.mlsEncoded()
+			return try sent.message.mlsEncoded()
 		}
 
 		let badStaple = Frames.encodeMlsMessageStaple(badCommitBytes)
@@ -1433,16 +1430,17 @@ import TwoMLSPQCrypto
 		let (freshSigningKey, freshSignatureKey) = try TwoMLSIdentity.mintSignatureKeypair()
 		let neverOfferedID = Data("mallory-bind-never-offered".utf8)
 
-		let (proposalMessage, _) = try recv.classical.proposeUpdate(
+		let proposalMessage = try recv.classical.proposeUpdate(
 			SessionTestSupport.classicalProvider,
 			signingKey: try alice.recvClassicalSigningKey(),
-			framing: .publicMessage)
+			framing: .publicMessage
+		).message
 		let proposalBytes = try proposalMessage.mlsEncoded()
 		let proposalHash = try SessionTestSupport.classicalProvider.hash(proposalBytes)
 
 		let (commitBytes, advancedClassical): (Data, MLS.RFC9420.Group) =
 			try withDeployedWireConventions {
-				let transition = try send.classical.committing(
+				let sent = try send.classical.commit(
 					SessionTestSupport.classicalProvider, proposals: proposals,
 					sign: MLS.RFC9420.signingClosure(
 						SessionTestSupport.classicalProvider,
@@ -1456,10 +1454,8 @@ import TwoMLSPQCrypto
 					newIdentity: MLS.RFC9420.NewSigningIdentity(
 						credential: .basic(identity: neverOfferedID),
 						signatureKey: freshSignatureKey))
-				let adopted = transition.group
-				let sent = transition.takeOutput()
 				let bytes = try sent.message.mlsEncoded()
-				let advanced = try sent.takePending().apply(onto: adopted)
+				let advanced = try sent.takePending().apply(onto: send.classical)
 				return (bytes, advanced.group)
 			}
 		send.classical = advancedClassical

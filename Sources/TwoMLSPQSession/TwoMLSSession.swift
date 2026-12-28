@@ -812,10 +812,10 @@ public struct TwoMLSSession: Sendable {
 	/// the one read every custody/rotation site needs (my own leaf's
 	/// CURRENTLY presented credential/key), never a cached claim.
 	static func ownLeaf(of group: MLS.RFC9420.Group) throws -> MLS.RFC9420.LeafNode {
-		guard let record = group.tree.leaf(at: group.myLeafIndex) else {
+		guard let leaf = try group.leafNode(at: group.myLeafIndex) else {
 			throw TwoMLSError.credentialUnknown
 		}
-		return try MLS.RFC9420.LeafNode(mlsEncoded: record.encoded)
+		return leaf
 	}
 
 	/// Resolve `sendGroup.classical`'s own leaf's CURRENT signing key — every

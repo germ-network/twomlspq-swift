@@ -957,12 +957,10 @@ import TwoMLSPQCrypto
 		// alice's recvGroup mirror): his view of alice's leaf must agree.
 		let bobsGroupBPQ = try #require(bob.session.sendGroup?.pq)
 		let aliceLeafEntry = try #require(
-			bobsGroupBPQ.tree.nonBlankLeaves().first {
-				$0.index != bobsGroupBPQ.myLeafIndex
+			bobsGroupBPQ.roster.first {
+				$0.leaf != bobsGroupBPQ.myLeafIndex
 			})
-		let aliceLeafAtBob = try MLS.RFC9420.LeafNode(
-			mlsEncoded: aliceLeafEntry.record.encoded)
-		#expect(try basicIdentifier(aliceLeafAtBob.credential) == alice2ID)
+		#expect(try basicIdentifier(aliceLeafEntry.presentation.credential) == alice2ID)
 
 		// D3: the catch-up mints a fresh key for THAT group only.
 		#expect(aliceRecvPQLeaf.signatureKey != aliceRecvPQKeyBeforeCatchup)

@@ -103,7 +103,7 @@ extension TwoMLSSession {
 		let targetID = auth.mine.current ?? ownPQID
 		let (signingKey, signatureKey) = try TwoMLSIdentity.mintSignatureKeypair()
 		let freshKey = LeafKey(signingKey: signingKey, signatureKey: signatureKey)
-		let (message, _) = try recvPQ.proposeUpdate(
+		let message = try recvPQ.proposeUpdate(
 			pqProvider,
 			sign: MLS.RFC9420.signingClosure(
 				pqProvider, current: try recvPQSigningKey(),
@@ -113,7 +113,8 @@ extension TwoMLSSession {
 				credential: .basic(identity: targetID),
 				signatureKey: freshKey.signatureKey),
 			authenticatedData: Self.rekeyAnnouncement(
-				oldID: ownPQID, newID: targetID, profile: profile))
+				oldID: ownPQID, newID: targetID, profile: profile)
+		).message
 		let updBytes = try message.mlsEncoded()
 		let frame = Frames.encodePQRekeyUpd(updBytes)
 
@@ -214,9 +215,7 @@ extension TwoMLSSession {
 			// tree; any failure (a non-canonical id, or an unsupported
 			// credential) is this call's respond error.
 			guard
-				let currentRecord = sendPQ.tree.leaf(at: senderLeaf),
-				let currentLeaf = try? MLS.RFC9420.LeafNode(
-					mlsEncoded: currentRecord.encoded)
+				let currentLeaf = try? sendPQ.leafNode(at: senderLeaf)
 			else {
 				throw TwoMLSError.rekeyProposalRejected
 			}
@@ -272,7 +271,7 @@ extension TwoMLSSession {
 			let pathID = auth.mine.current ?? ownSendPQID
 			let (signingKey, signatureKey) = try TwoMLSIdentity.mintSignatureKeypair()
 			let freshKey = LeafKey(signingKey: signingKey, signatureKey: signatureKey)
-			let transition = try sendPQ.committing(
+			let sent = try sendPQ.commit(
 				pqProvider, proposals: proposals, proposalStore: proposalStore,
 				sign: MLS.RFC9420.signingClosure(
 					pqProvider, current: try sendPQSigningKey(),
@@ -286,67 +285,65 @@ extension TwoMLSSession {
 					credential: .basic(identity: pathID),
 					signatureKey: freshKey.signatureKey)
 			)
-			return try withTransitionHandoff(transition) { adopted, sent in
-				let commitBytes = try sent.message.mlsEncoded()
-				let pending = sent.takePending()
-				try TwoPartyRules.validateRekeyCommitEffects(pending.effects)
-				// Backstop (defense in depth): adjudicate every
-				// `.credentialReplaced` this Commit′ ACTUALLY carries, on LOCAL
-				// copies, before any write-back — the proposer's leaf against
-				// `theirs`, and this session's own (committer's) leaf against
-				// `mine`, which now moves here whenever it lags; see
-				// `adjudicatePQRekeyEffects`.
-				try Self.adjudicatePQRekeyEffects(
-					pending.effects, myLeaf: sendPQ.myLeafIndex, auth: auth)
-				let advanced = try pending.apply(onto: adopted)
-				sendPQ = advanced.group
-				try TwoPartyRules.ensureTwoParty(sendPQ)
+			let commitBytes = try sent.message.mlsEncoded()
+			let pending = sent.takePending()
+			try TwoPartyRules.validateRekeyCommitEffects(pending.effects)
+			// Backstop (defense in depth): adjudicate every
+			// `.credentialReplaced` this Commit′ ACTUALLY carries, on LOCAL
+			// copies, before any write-back — the proposer's leaf against
+			// `theirs`, and this session's own (committer's) leaf against
+			// `mine`, which now moves here whenever it lags; see
+			// `adjudicatePQRekeyEffects`.
+			try Self.adjudicatePQRekeyEffects(
+				pending.effects, myLeaf: sendPQ.myLeafIndex, auth: auth)
+			let advanced = try pending.apply(onto: sendPQ)
+			sendPQ = advanced.group
+			try TwoPartyRules.ensureTwoParty(sendPQ)
 
-				// D3: the committer's own send-PQ leaf just moved to the
-				// fresh key this round minted — go straight to `current`.
-				// Our own commit applies in this same call, so there is no
-				// window where the leaf could still lag afterward, and so
-				// no `pending` entry to retain (contrast the opener's own
-				// leaf, which stages under `pending` until the peer's
-				// Commit′ applies).
-				var updatedLeafKeys = leafKeys
-				updatedLeafKeys.sendPQ = GroupKeySet(current: freshKey)
+			// D3: the committer's own send-PQ leaf just moved to the
+			// fresh key this round minted — go straight to `current`.
+			// Our own commit applies in this same call, so there is no
+			// window where the leaf could still lag afterward, and so
+			// no `pending` entry to retain (contrast the opener's own
+			// leaf, which stages under `pending` until the peer's
+			// Commit′ applies).
+			var updatedLeafKeys = leafKeys
+			updatedLeafKeys.sendPQ = GroupKeySet(current: freshKey)
 
-				send.pq = sendPQ
-				sendGroup = send
-				leafKeys = updatedLeafKeys
+			send.pq = sendPQ
+			sendGroup = send
+			leafKeys = updatedLeafKeys
 
-				// (DEBUG only): a fault point AFTER the write-back above but
-				// before the next throwing call — proves a fault here leaves
-				// `sendGroup`/`leafKeys` fully written back.
-				#if DEBUG
-					if TwoMLSSessionTestHooks.shouldFault(
-						"pqRekeyRespond.afterWriteBack")
-					{
-						throw InjectedTestFault(
-							name: "pqRekeyRespond.afterWriteBack")
-					}
-				#endif
-				// The committer's own advance of `sendGroup.pq` — a second,
-				// independent commit from the initiator's later `owePQBind` one.
-				try recordPQHeaderKey()
-				if let crossInjectedEpoch {
-					recvGroup = recv
-					lastCrossInjectedPQ = crossInjectedEpoch
+			// (DEBUG only): a fault point AFTER the write-back above but
+			// before the next throwing call — proves a fault here leaves
+			// `sendGroup`/`leafKeys` fully written back.
+			#if DEBUG
+				if TwoMLSSessionTestHooks.shouldFault(
+					"pqRekeyRespond.afterWriteBack")
+				{
+					throw InjectedTestFault(
+						name: "pqRekeyRespond.afterWriteBack")
 				}
-
-				let responseFrame = Frames.encodePQRekeyCommit(commitBytes)
-				pqInflight = .rekeyResponded
-				pendingSideBand = responseFrame
-				let sealed = try sealSideBand(responseFrame)
-
-				// Return cadence: committed `sendGroup.pq` → `.checkpoint`.
-				advanceStateSeq()
-				return SideBandResult(
-					frame: sealed, update: try stateUpdate(kind: .checkpoint),
-					rotatedCredential: proposerOldID == proposerNewID
-						? nil : proposerNewID)
+			#endif
+			// The committer's own advance of `sendGroup.pq` — a second,
+			// independent commit from the initiator's later `owePQBind` one.
+			try recordPQHeaderKey()
+			if let crossInjectedEpoch {
+				recvGroup = recv
+				lastCrossInjectedPQ = crossInjectedEpoch
 			}
+
+			let responseFrame = Frames.encodePQRekeyCommit(commitBytes)
+			pqInflight = .rekeyResponded
+			pendingSideBand = responseFrame
+			let sealed = try sealSideBand(responseFrame)
+
+			// Return cadence: committed `sendGroup.pq` → `.checkpoint`.
+			advanceStateSeq()
+			return SideBandResult(
+				frame: sealed, update: try stateUpdate(kind: .checkpoint),
+				rotatedCredential: proposerOldID == proposerNewID
+					? nil : proposerNewID)
 		}
 	}
 

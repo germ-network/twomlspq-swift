@@ -1807,7 +1807,7 @@ import TwoMLSPQCrypto
 	) {
 		var mirror = try #require(session.recvGroup)
 		let (freshSigningKey, freshSignatureKey) = try TwoMLSIdentity.mintSignatureKeypair()
-		let (message, _) = try mirror.classical.proposeUpdate(
+		let message = try mirror.classical.proposeUpdate(
 			SessionTestSupport.classicalProvider,
 			sign: MLS.RFC9420.signingClosure(
 				SessionTestSupport.classicalProvider,
@@ -1816,7 +1816,8 @@ import TwoMLSPQCrypto
 			framing: .publicMessage,
 			newIdentity: MLS.RFC9420.NewSigningIdentity(
 				credential: .basic(identity: session.identity.clientID),
-				signatureKey: freshSignatureKey))
+				signatureKey: freshSignatureKey)
+		).message
 		session.recvGroup = mirror
 		// This hand-built Update bypasses `prepareToEncrypt`, which never
 		// stages the fresh key itself — stage it so a later fold's
@@ -2589,14 +2590,15 @@ extension SessionMigrationTests {
 		var mirror = try #require(bob.recvGroup)
 		let (fsk, fpk) = try TwoMLSIdentity.mintSignatureKeypair()
 		var pq = try #require(mirror.pq)
-		let (message, _) = try pq.proposeUpdate(
+		let message = try pq.proposeUpdate(
 			SessionTestSupport.pqProvider,
 			sign: MLS.RFC9420.signingClosure(
 				SessionTestSupport.pqProvider, current: try bob.recvPQSigningKey(),
 				new: fsk),
 			framing: .publicMessage,
 			newIdentity: MLS.RFC9420.NewSigningIdentity(
-				credential: .basic(identity: c), signatureKey: fpk))
+				credential: .basic(identity: c), signatureKey: fpk)
+		).message
 		var upd = try message.mlsEncoded()
 		upd[upd.index(before: upd.endIndex)] ^= 0xFF
 		var parts = try migratedParts(bob)
@@ -2707,10 +2709,11 @@ extension SessionMigrationTests {
 		// A throwaway `proposeUpdate` call, only to get a correctly-shaped
 		// sender for the hand-built `FramedContent` below — its own Update
 		// leaf/keys are discarded.
-		let (template, _) = try group.proposeUpdate(
+		let template = try group.proposeUpdate(
 			provider,
 			sign: MLS.RFC9420.signingClosure(provider, try session.recvPQSigningKey()),
-			framing: .publicMessage)
+			framing: .publicMessage
+		).message
 		guard case .publicMessage(let templatePub) = template else {
 			throw TwoMLSError.malformedSideBandMessage
 		}
@@ -2897,7 +2900,7 @@ extension SessionMigrationTests {
 		var mirror = try #require(bob.recvGroup)
 		let (freshSigningKey, freshSignatureKey) = try TwoMLSIdentity.mintSignatureKeypair()
 		var pq = try #require(mirror.pq)
-		let (message, _) = try pq.proposeUpdate(
+		let message = try pq.proposeUpdate(
 			SessionTestSupport.pqProvider,
 			sign: MLS.RFC9420.signingClosure(
 				SessionTestSupport.pqProvider, current: try bob.recvPQSigningKey(),
@@ -2905,7 +2908,8 @@ extension SessionMigrationTests {
 			framing: .publicMessage,
 			newIdentity: MLS.RFC9420.NewSigningIdentity(
 				credential: .basic(identity: target),
-				signatureKey: freshSignatureKey))
+				signatureKey: freshSignatureKey)
+		).message
 		let updBytes = try message.mlsEncoded()
 
 		var parts = try migratedParts(bob, suppliedLeafKeys: true)
@@ -2947,7 +2951,7 @@ extension SessionMigrationTests {
 		var mirror = try #require(bob.recvGroup)
 		let (freshSigningKey, freshSignatureKey) = try TwoMLSIdentity.mintSignatureKeypair()
 		var pq = try #require(mirror.pq)
-		let (message, _) = try pq.proposeUpdate(
+		let message = try pq.proposeUpdate(
 			SessionTestSupport.pqProvider,
 			sign: MLS.RFC9420.signingClosure(
 				SessionTestSupport.pqProvider, current: try bob.recvPQSigningKey(),
@@ -2955,7 +2959,8 @@ extension SessionMigrationTests {
 			framing: .publicMessage,
 			newIdentity: MLS.RFC9420.NewSigningIdentity(
 				credential: .basic(identity: target),
-				signatureKey: freshSignatureKey))
+				signatureKey: freshSignatureKey)
+		).message
 		let updBytes = try message.mlsEncoded()
 
 		var parts = try migratedParts(bob, suppliedLeafKeys: true)
@@ -3003,7 +3008,7 @@ extension SessionMigrationTests {
 		var mirror = try #require(bob.recvGroup)
 		let (freshSigningKey, freshSignatureKey) = try TwoMLSIdentity.mintSignatureKeypair()
 		var pq = try #require(mirror.pq)
-		let (message, _) = try pq.proposeUpdate(
+		let message = try pq.proposeUpdate(
 			SessionTestSupport.pqProvider,
 			sign: MLS.RFC9420.signingClosure(
 				SessionTestSupport.pqProvider, current: try bob.recvPQSigningKey(),
@@ -3011,7 +3016,8 @@ extension SessionMigrationTests {
 			framing: .publicMessage,
 			newIdentity: MLS.RFC9420.NewSigningIdentity(
 				credential: .basic(identity: presentedID),
-				signatureKey: freshSignatureKey))
+				signatureKey: freshSignatureKey)
+		).message
 		let updBytes = try message.mlsEncoded()
 
 		var parts = try migratedParts(bob, suppliedLeafKeys: true)

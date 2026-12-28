@@ -220,7 +220,7 @@ extension TwoMLSSession {
 				reusedThisCall = true
 			} else {
 				let target = try mintTargetKey(for: mineCurrent)
-				let (catchUpMessage, _) = try recv.classical.proposeUpdate(
+				let catchUpMessage = try recv.classical.proposeUpdate(
 					classicalProvider,
 					sign: MLS.RFC9420.signingClosure(
 						classicalProvider,
@@ -229,7 +229,8 @@ extension TwoMLSSession {
 					framing: .publicMessage,
 					newIdentity: MLS.RFC9420.NewSigningIdentity(
 						credential: .basic(identity: mineCurrent),
-						signatureKey: target.signatureKey))
+						signatureKey: target.signatureKey)
+				).message
 				proposalBytes = try catchUpMessage.mlsEncoded()
 			}
 			proposing = mineCurrent
@@ -249,7 +250,7 @@ extension TwoMLSSession {
 					reusedThisCall = true
 				} else {
 					let target = try mintTargetKey(for: rotating)
-					let (catchUpMessage, _) = try recv.classical.proposeUpdate(
+					let catchUpMessage = try recv.classical.proposeUpdate(
 						classicalProvider,
 						sign: MLS.RFC9420.signingClosure(
 							classicalProvider,
@@ -258,7 +259,8 @@ extension TwoMLSSession {
 						framing: .publicMessage,
 						newIdentity: MLS.RFC9420.NewSigningIdentity(
 							credential: .basic(identity: rotating),
-							signatureKey: target.signatureKey))
+							signatureKey: target.signatureKey)
+					).message
 					proposalBytes = try catchUpMessage.mlsEncoded()
 				}
 				proposing = rotating
@@ -319,7 +321,7 @@ extension TwoMLSSession {
 				// checks it against the pre-commit sender leaf; `.leafNode`
 				// routes to the candidate's NEW key, which is what the
 				// peer's AS validates as a successor.
-				let (rotatingMessage, _) = try recv.classical.proposeUpdate(
+				let rotatingMessage = try recv.classical.proposeUpdate(
 					classicalProvider,
 					sign: MLS.RFC9420.signingClosure(
 						classicalProvider,
@@ -328,7 +330,8 @@ extension TwoMLSSession {
 					framing: .publicMessage,
 					newIdentity: MLS.RFC9420.NewSigningIdentity(
 						credential: .basic(identity: candidate.clientID),
-						signatureKey: candidateKey.signatureKey))
+						signatureKey: candidateKey.signatureKey)
+				).message
 				proposalBytes = try rotatingMessage.mlsEncoded()
 				proposing = candidate.clientID
 			}
@@ -345,7 +348,7 @@ extension TwoMLSSession {
 				reusedThisCall = true
 			} else {
 				let target = try mintTargetKey(for: ownID)
-				let (routineMessage, _) = try recv.classical.proposeUpdate(
+				let routineMessage = try recv.classical.proposeUpdate(
 					classicalProvider,
 					sign: MLS.RFC9420.signingClosure(
 						classicalProvider,
@@ -354,7 +357,8 @@ extension TwoMLSSession {
 					framing: .publicMessage,
 					newIdentity: MLS.RFC9420.NewSigningIdentity(
 						credential: .basic(identity: ownID),
-						signatureKey: target.signatureKey))
+						signatureKey: target.signatureKey)
+				).message
 				proposalBytes = try routineMessage.mlsEncoded()
 			}
 		}
@@ -822,9 +826,7 @@ extension TwoMLSSession {
 		}
 		let unprotected = try Self.unprotectApp(
 			&recv.classical, provider: classicalProvider, message: appPM)
-		guard case .application(let data) = unprotected.content else {
-			throw TwoMLSError.unprotectedContentNotApplication
-		}
+		let data = unprotected.applicationData
 		recvGroup = recv
 		advanceStateSeq()
 		let update = try stateUpdate(kind: .core)
@@ -877,9 +879,7 @@ extension TwoMLSSession {
 			&recv.classical, provider: classicalProvider, message: appPM)
 		recvGroup = recv
 
-		guard case .application(let data) = unprotected.content else {
-			throw TwoMLSError.unprotectedContentNotApplication
-		}
+		let data = unprotected.applicationData
 
 		let (proposing, proposalMessage) = try Frames.decodeProposalSection(proposalSection)
 		// `sha256` for the deployed classical suite, matching the book's fixed
@@ -924,6 +924,8 @@ extension TwoMLSSession {
 			return try classical.unprotect(provider, message: message)
 		} catch MLS.RFC9420.GroupError.messageFromUnretainedEpoch(let epoch) {
 			throw TwoMLSError.messageFromUnretainedEpoch(epoch: epoch)
+		} catch MLS.RFC9420.GroupError.wrongContentType {
+			throw TwoMLSError.unprotectedContentNotApplication
 		}
 	}
 
@@ -1020,9 +1022,7 @@ extension TwoMLSSession {
 
 			guard case .update(let leafNode) = verified.proposal,
 				case .basic(let newID) = leafNode.credential,
-				let currentRecord = send.classical.tree.leaf(at: senderLeaf),
-				let currentLeaf = try? MLS.RFC9420.LeafNode(
-					mlsEncoded: currentRecord.encoded),
+				let currentLeaf = try? send.classical.leafNode(at: senderLeaf),
 				case .basic(let oldID) = currentLeaf.credential
 			else {
 				return false

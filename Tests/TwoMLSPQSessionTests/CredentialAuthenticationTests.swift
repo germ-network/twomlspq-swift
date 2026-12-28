@@ -419,24 +419,22 @@ private func makeRotationMember(
 		let bob = try makeRotationMember("bob", provider: provider)
 
 		// Found the group: Alice creates, adds Bob.
-		let epoch0 = try MLS.RFC9420.Group.create(
+		var epoch0 = try MLS.RFC9420.Group.create(
 			provider, groupID: provider.randomBytes(provider.hashSize),
 			leafNode: alice.keyPackage.leafNode, leafSecretKey: alice.leafSecretKey,
 			epochSecret: SecretBytes(randomByteCount: provider.hashSize),
 			lifetimeCheck: .at(Date(timeIntervalSince1970: 1_800_000_000)))
-		let creation = try epoch0.committing(
+		let creationSent = try epoch0.commit(
 			provider, proposals: [.proposal(.add(bob.keyPackage))],
 			signingKey: alice.signingKey, randomness: .generate(provider),
 			lifetimeCheck: .at(Date(timeIntervalSince1970: 1_800_000_000)),
 			framing: .publicMessage)
-		let creationBase = creation.group
-		let creationSent = creation.takeOutput()
 		let rawWelcome = creationSent.welcome
 		let welcome = try #require(rawWelcome)
 		let creationPending = creationSent.takePending()
 		let foundingEffects = creationPending.effects
-		let creationAdvanced = try creationPending.apply(onto: creationBase)
-		let aliceGroup = creationAdvanced.group
+		let creationAdvanced = try creationPending.apply(onto: epoch0)
+		var aliceGroup = creationAdvanced.group
 
 		let bobPendingJoin = try MLS.RFC9420.Group.joining(
 			provider, welcome: welcome, credentials: bob.joinCredentials,
@@ -450,11 +448,12 @@ private func makeRotationMember(
 			credential: .basic(identity: rotated.identity),
 			signatureKey: rotated.signatureKey)
 
-		let (message, ref) = try bobGroup.proposeUpdate(
+		let sentUpdate = try bobGroup.proposeUpdate(
 			provider,
 			sign: MLS.RFC9420.signingClosure(
 				provider, current: bob.signingKey, new: rotated.signingKey),
 			framing: .publicMessage, newIdentity: newIdentity)
+		let (message, ref) = (sentUpdate.message, sentUpdate.ref)
 		guard case .publicMessage(let proposalPub) = message else {
 			Issue.record("expected a public proposal message")
 			return
@@ -463,15 +462,14 @@ private func makeRotationMember(
 		var store = MLS.RFC9420.ProposalStore()
 		_ = try store.insert(verifiedProposal, provider)
 
-		let rotation = try aliceGroup.committing(
+		let sent = try aliceGroup.commit(
 			provider, proposals: [.reference(ref)], proposalStore: store,
 			signingKey: alice.signingKey, randomness: .generate(provider),
 			lifetimeCheck: .at(Date(timeIntervalSince1970: 1_800_000_000)),
 			framing: .publicMessage)
-		let rotationBase = rotation.group
-		let rotationPending = rotation.takeOutput().takePending()
+		let rotationPending = sent.takePending()
 		let rotationEffects = rotationPending.effects
-		_ = try rotationPending.apply(onto: rotationBase)
+		_ = try rotationPending.apply(onto: aliceGroup)
 
 		guard
 			let credentialReplaced = rotationEffects.events.first(where: {

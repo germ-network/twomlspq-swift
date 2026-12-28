@@ -96,11 +96,9 @@ extension TwoMLSSession {
 			else {
 				throw TwoMLSError.proposalRejected
 			}
-			guard let currentRecord = send.classical.tree.leaf(at: senderLeaf) else {
+			guard let currentLeaf = try send.classical.leafNode(at: senderLeaf) else {
 				throw TwoMLSError.proposalRejected
 			}
-			let currentLeaf = try MLS.RFC9420.LeafNode(
-				mlsEncoded: currentRecord.encoded)
 			// The enclosing `verifying(proposal:)` above authenticates only
 			// the FRAMING — the sender's CURRENT leaf's signature over the
 			// proposal — never the EMBEDDED replacement leaf's own RFC 9420 section 7.3
@@ -595,7 +593,7 @@ extension TwoMLSSession {
 				credential: .basic(identity: pathID),
 				signatureKey: freshKey.signatureKey)
 
-			let transition = try send.classical.committing(
+			let sent = try send.classical.commit(
 				classicalProvider, proposals: proposals,
 				proposalStore: proposalStore,
 				sign: sign,
@@ -605,102 +603,100 @@ extension TwoMLSSession {
 				includePath: true,
 				framing: .publicMessage, psk: store.resolver(),
 				newIdentity: newIdentity)
-			return try withTransitionHandoff(transition) { adopted, sent in
-				let commitBytes = try sent.message.mlsEncoded()
-				let pending = sent.takePending()
-				let effects = pending.effects
+			let commitBytes = try sent.message.mlsEncoded()
+			let pending = sent.takePending()
+			let effects = pending.effects
 
-				if willDischargeBind {
-					try TwoPartyRules.validateBindClassicalEffects(
-						effects, foldedPeerUpdate: folded != nil)
-				} else {
-					try TwoPartyRules.validateTwoPartyUpdateCommit(
-						effects, foldedPeerUpdate: folded != nil,
-						allowAppDataUpdate: false,
-						orThrow: .invalidFoldEffects)
-				}
-
-				let advanced = try pending.apply(onto: adopted)
-				send.classical = advanced.group
-				// Symmetry with every apply arm's
-				// own `ensureTwoParty(recv.classical)` — cheap and catches a
-				// construction bug on the send side just as fast.
-				try TwoPartyRules.ensureTwoParty(send.classical)
-
-				// D3: the leaf now presents the fresh key this round just
-				// minted — go straight to `current`, on a local copy, right
-				// after the apply that actually moved it. Send-classical
-				// never holds a `pending` entry any more: the round applies
-				// immediately, so there is nothing left to stage.
-				var updatedLeafKeys = leafKeys
-				updatedLeafKeys.sendClassical = GroupKeySet(current: freshKey)
-
-				// Also remember the newly-landed epoch, so a crossed peer
-				// commit referencing it still resolves even if this session
-				// commits again before that peer commit arrives.
-				try rememberSendCrossPSK(
-					classical: &send.classical, ledger: &ledger)
-				try rememberSendAttachmentComponent(
-					classical: &send.classical, ledger: &attachmentLedger)
-
-				// (DEBUG only): a fault point right at this round's
-				// write-back — proves every local copy above (`send`,
-				// `ledger`, `attachmentLedger`, `authCopy`, `updatedLeafKeys`,
-				// `recvAfterCross`, `crossInjected`)
-				// is still write-back-only-on-success: a fault here must
-				// leave every one of `self`'s corresponding fields untouched.
-				#if DEBUG
-					if TwoMLSSessionTestHooks.shouldFault(
-						"committingRound.beforeWriteBack")
-					{
-						throw InjectedTestFault(
-							name: "committingRound.beforeWriteBack")
-					}
-				#endif
-				sendGroup = send
-				recvGroup = recvAfterCross
-				lastCrossInjected = crossInjected
-				sendCrossPSKLedger = ledger
-				sendAttachmentLedger = attachmentLedger
-				auth = authCopy
-				leafKeys = updatedLeafKeys
-				// (DEBUG only): a fault point AFTER the write-back above but
-				// before the next throwing call — proves a fault here leaves
-				// `self` fully write-back-complete (unlike the point above,
-				// which proves the OPPOSITE: nothing wrote back at all).
-				#if DEBUG
-					if TwoMLSSessionTestHooks.shouldFault(
-						"committingRound.afterWriteBackBeforeRendezvous")
-					{
-						throw InjectedTestFault(
-							name:
-								"committingRound.afterWriteBackBeforeRendezvous"
-						)
-					}
-				#endif
-				// Classical epoch just advanced (a bare fold, or a fold+bind
-				// discharge sharing this same commit) — capture its rendezvous
-				// address before this round's caller (`prepareToEncrypt`) mints
-				// its own `StateUpdate`.
-				try recordListenRendezvous()
-
-				if let pqCommitMessageForStaple {
-					currentStaple = Frames.encodeAPQPrivateMessage(
-						t: commitBytes, pq: pqCommitMessageForStaple)
-					owedBind = nil
-					pqTurnMine = false
-				} else {
-					currentStaple = Frames.encodeMlsMessageStaple(commitBytes)
-				}
-				// Either way this round is now fully spent: the fold it carried
-				// (if any) is consumed — `queuedProposal` is already nil,
-				// taken at `committingRound`'s own entry — and any still-
-				// unapproved offer is bound to the epoch this commit just
-				// left behind ("the peer re-proposes at the new
-				// epoch once it sees this commit's staple").
-				offeredProposal = nil
-				return (true, committedRemoteClientID)
+			if willDischargeBind {
+				try TwoPartyRules.validateBindClassicalEffects(
+					effects, foldedPeerUpdate: folded != nil)
+			} else {
+				try TwoPartyRules.validateTwoPartyUpdateCommit(
+					effects, foldedPeerUpdate: folded != nil,
+					allowAppDataUpdate: false,
+					orThrow: .invalidFoldEffects)
 			}
+
+			let advanced = try pending.apply(onto: send.classical)
+			send.classical = advanced.group
+			// Symmetry with every apply arm's
+			// own `ensureTwoParty(recv.classical)` — cheap and catches a
+			// construction bug on the send side just as fast.
+			try TwoPartyRules.ensureTwoParty(send.classical)
+
+			// D3: the leaf now presents the fresh key this round just
+			// minted — go straight to `current`, on a local copy, right
+			// after the apply that actually moved it. Send-classical
+			// never holds a `pending` entry any more: the round applies
+			// immediately, so there is nothing left to stage.
+			var updatedLeafKeys = leafKeys
+			updatedLeafKeys.sendClassical = GroupKeySet(current: freshKey)
+
+			// Also remember the newly-landed epoch, so a crossed peer
+			// commit referencing it still resolves even if this session
+			// commits again before that peer commit arrives.
+			try rememberSendCrossPSK(
+				classical: &send.classical, ledger: &ledger)
+			try rememberSendAttachmentComponent(
+				classical: &send.classical, ledger: &attachmentLedger)
+
+			// (DEBUG only): a fault point right at this round's
+			// write-back — proves every local copy above (`send`,
+			// `ledger`, `attachmentLedger`, `authCopy`, `updatedLeafKeys`,
+			// `recvAfterCross`, `crossInjected`)
+			// is still write-back-only-on-success: a fault here must
+			// leave every one of `self`'s corresponding fields untouched.
+			#if DEBUG
+				if TwoMLSSessionTestHooks.shouldFault(
+					"committingRound.beforeWriteBack")
+				{
+					throw InjectedTestFault(
+						name: "committingRound.beforeWriteBack")
+				}
+			#endif
+			sendGroup = send
+			recvGroup = recvAfterCross
+			lastCrossInjected = crossInjected
+			sendCrossPSKLedger = ledger
+			sendAttachmentLedger = attachmentLedger
+			auth = authCopy
+			leafKeys = updatedLeafKeys
+			// (DEBUG only): a fault point AFTER the write-back above but
+			// before the next throwing call — proves a fault here leaves
+			// `self` fully write-back-complete (unlike the point above,
+			// which proves the OPPOSITE: nothing wrote back at all).
+			#if DEBUG
+				if TwoMLSSessionTestHooks.shouldFault(
+					"committingRound.afterWriteBackBeforeRendezvous")
+				{
+					throw InjectedTestFault(
+						name:
+							"committingRound.afterWriteBackBeforeRendezvous"
+					)
+				}
+			#endif
+			// Classical epoch just advanced (a bare fold, or a fold+bind
+			// discharge sharing this same commit) — capture its rendezvous
+			// address before this round's caller (`prepareToEncrypt`) mints
+			// its own `StateUpdate`.
+			try recordListenRendezvous()
+
+			if let pqCommitMessageForStaple {
+				currentStaple = Frames.encodeAPQPrivateMessage(
+					t: commitBytes, pq: pqCommitMessageForStaple)
+				owedBind = nil
+				pqTurnMine = false
+			} else {
+				currentStaple = Frames.encodeMlsMessageStaple(commitBytes)
+			}
+			// Either way this round is now fully spent: the fold it carried
+			// (if any) is consumed — `queuedProposal` is already nil,
+			// taken at `committingRound`'s own entry — and any still-
+			// unapproved offer is bound to the epoch this commit just
+			// left behind ("the peer re-proposes at the new
+			// epoch once it sees this commit's staple").
+			offeredProposal = nil
+			return (true, committedRemoteClientID)
 		}
 	}
 
@@ -874,9 +870,11 @@ extension TwoMLSSession {
 	) {
 		var byLeaf: [MLS.LeafIndex: MLS.RFC9420.Capabilities] = [:]
 		var credentialTypes: Set<MLS.RFC9420.CredentialType> = []
-		for entry in group.tree.nonBlankLeaves() {
-			let leaf = try MLS.RFC9420.LeafNode(mlsEncoded: entry.record.encoded)
-			byLeaf[entry.index] = leaf.capabilities
+		for entry in group.roster {
+			guard let leaf = try group.leafNode(at: entry.leaf) else {
+				throw TwoMLSError.unknownIdentity
+			}
+			byLeaf[entry.leaf] = leaf.capabilities
 			credentialTypes.insert(leaf.credential.credentialType)
 		}
 		return (byLeaf, credentialTypes)

@@ -41,17 +41,16 @@ enum RestoreInvariantFixtures {
 		founderSecret: MLS.HpkeSecretKey, signingKey: MLS.SignatureSecretKey,
 		adding others: [MLS.RFC9420.KeyPackage], extensions: [MLS.RFC9420.Extension]
 	) throws -> MLS.RFC9420.Group {
-		let epoch0 = try MLS.RFC9420.Group.create(
+		var epoch0 = try MLS.RFC9420.Group.create(
 			provider, groupID: provider.randomBytes(provider.hashSize),
 			leafNode: founderLeaf, leafSecretKey: founderSecret, extensions: extensions,
 			epochSecret: SecretBytes(randomByteCount: provider.hashSize),
 			lifetimeCheck: .at(SessionTestSupport.now))
-		let transition = try epoch0.committing(
+		let sent = try epoch0.commit(
 			provider, proposals: others.map { .proposal(.add($0)) },
 			signingKey: signingKey, randomness: try .generate(provider),
 			lifetimeCheck: .at(SessionTestSupport.now))
-		let adopted = transition.group
-		return try transition.takeOutput().takePending().apply(onto: adopted).group
+		return try sent.takePending().apply(onto: epoch0).group
 	}
 
 	/// A PQ two-party group whose second leaf carries `capabilities`.

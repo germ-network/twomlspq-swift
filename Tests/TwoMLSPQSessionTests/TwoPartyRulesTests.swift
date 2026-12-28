@@ -43,13 +43,13 @@ import Testing
 		let carol = try SessionTestSupport.identity("trio-carol")
 		let provider = SessionTestSupport.classicalProvider
 
-		let epoch0 = try MLS.RFC9420.Group.create(
+		var epoch0 = try MLS.RFC9420.Group.create(
 			provider, groupID: provider.randomBytes(provider.hashSize),
 			leafNode: alice.keyPackage.classical.leafNode,
 			leafSecretKey: alice.classicalLeafSecretKey,
 			epochSecret: SecretBytes(randomByteCount: provider.hashSize),
 			lifetimeCheck: .at(SessionTestSupport.now))
-		let transition = try epoch0.committing(
+		let sent = try epoch0.commit(
 			provider,
 			proposals: [
 				.proposal(.add(bob.keyPackage.classical)),
@@ -57,8 +57,7 @@ import Testing
 			],
 			signingKey: alice.signingKey, randomness: try .generate(provider),
 			lifetimeCheck: .at(SessionTestSupport.now))
-		let adopted = transition.group
-		let advanced = try transition.takeOutput().takePending().apply(onto: adopted)
+		let advanced = try sent.takePending().apply(onto: epoch0)
 
 		#expect(throws: TwoMLSError.notTwoParty(count: 3)) {
 			try TwoPartyRules.ensureTwoParty(advanced.group)

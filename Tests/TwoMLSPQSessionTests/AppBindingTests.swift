@@ -183,14 +183,14 @@ import TwoMLSPQCrypto
 
 			// PQ half FIRST, carrying the smuggled binding too — the crafted
 			// shape `CombinerGroup.establish` can never itself produce.
-			let pqEpoch0 = try MLS.RFC9420.Group.create(
+			var pqEpoch0 = try MLS.RFC9420.Group.create(
 				pqProvider, groupID: pqGroupID,
 				leafNode: alice.keyPackage.pq.leafNode,
 				leafSecretKey: alice.pqLeafSecretKey,
 				extensions: [infoExtension, bindingExtension],
 				epochSecret: SecretBytes(randomByteCount: pqProvider.hashSize),
 				lifetimeCheck: .at(SessionTestSupport.now))
-			let pqTransition = try pqEpoch0.committing(
+			let pqSent = try pqEpoch0.commit(
 				pqProvider,
 				proposals: [
 					.proposal(.add(bob.keyPackage.pq)), attestationProposal,
@@ -199,11 +199,9 @@ import TwoMLSPQCrypto
 				randomness: try .generate(pqProvider),
 				lifetimeCheck: .at(SessionTestSupport.now),
 				psk: { _ in nil })
-			let pqAdopted = pqTransition.group
-			let pqSent = pqTransition.takeOutput()
 			let rawPqWelcome = pqSent.welcome
 			let pqWelcome = try #require(rawPqWelcome)
-			var pqGroup = try pqSent.takePending().apply(onto: pqAdopted).group
+			var pqGroup = try pqSent.takePending().apply(onto: pqEpoch0).group
 
 			let apqPSK = try MLS.Combiner.ExportedPsk.export(
 				from: &pqGroup, pqProvider,
@@ -213,7 +211,7 @@ import TwoMLSPQCrypto
 			let nonce = classicalProvider.randomBytes(classicalProvider.hashSize)
 
 			// Classical half, carrying the SAME (real, matching) binding.
-			let tEpoch0 = try MLS.RFC9420.Group.create(
+			var tEpoch0 = try MLS.RFC9420.Group.create(
 				classicalProvider, groupID: tGroupID,
 				leafNode: alice.keyPackage.classical.leafNode,
 				leafSecretKey: alice.classicalLeafSecretKey,
@@ -221,7 +219,7 @@ import TwoMLSPQCrypto
 				epochSecret: SecretBytes(
 					randomByteCount: classicalProvider.hashSize),
 				lifetimeCheck: .at(SessionTestSupport.now))
-			let tTransition = try tEpoch0.committing(
+			let tSent = try tEpoch0.commit(
 				classicalProvider,
 				proposals: [
 					.proposal(.add(bob.keyPackage.classical)),
@@ -232,11 +230,9 @@ import TwoMLSPQCrypto
 				randomness: try .generate(classicalProvider),
 				lifetimeCheck: .at(SessionTestSupport.now),
 				psk: pskStore.resolver())
-			let tAdopted = tTransition.group
-			let tSent = tTransition.takeOutput()
 			let rawTWelcome = tSent.welcome
 			let tWelcome = try #require(rawTWelcome)
-			_ = try tSent.takePending().apply(onto: tAdopted)
+			_ = try tSent.takePending().apply(onto: tEpoch0)
 
 			let crafted = Frames.encodeAPQWelcome(
 				t: try EstablishmentMessages.encodeWelcome(tWelcome),
@@ -815,10 +811,9 @@ import TwoMLSPQCrypto
 
 		let committerSend = try #require(received.session.sendGroup).classical
 		let aliceLeafIndex = try #require(
-			committerSend.tree.nonBlankLeaves()
-				.first { $0.index != committerSend.myLeafIndex }?.index)
-		let realLeafRecord = try #require(committerSend.tree.leaf(at: aliceLeafIndex))
-		let realLeaf = try MLS.RFC9420.LeafNode(mlsEncoded: realLeafRecord.encoded)
+			committerSend.roster
+				.first { $0.leaf != committerSend.myLeafIndex }?.leaf)
+		let realLeaf = try #require(try committerSend.leafNode(at: aliceLeafIndex))
 
 		let (_, rogueEncryptionKey) = try provider.hpkeGenerateKeyPair()
 		var rogueLeaf = realLeaf

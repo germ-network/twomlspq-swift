@@ -78,11 +78,13 @@ import TwoMLSPQCrypto
 		// 2-leaf tree.
 		let foundingPQ = try #require(alice.sendGroup?.pq)
 		// Pin the count so `isBlank(at: 1)` cannot pass vacuously out of range.
-		#expect(foundingPQ.tree.leafCount.value == 2)
-		let foundingPQHalfIsBlank = foundingPQ.tree.isBlank(at: 1)
+		let foundingPQHalfIsPathless = try SessionTestSupport.creatorLeafIsAsFounded(
+			foundingPQ)
+		#expect(foundingPQ.roster.count == 2)
 		let foundingClassical = try #require(alice.sendGroup?.classical)
-		#expect(foundingClassical.tree.leafCount.value == 2)
-		let foundingClassicalHalfIsBlank = foundingClassical.tree.isBlank(at: 1)
+		#expect(foundingClassical.roster.count == 2)
+		let foundingClassicalHalfIsPathless = try SessionTestSupport.creatorLeafIsAsFounded(
+			foundingClassical)
 		let envelopeA = try alice.pendingOutbound()
 		// Unseal the envelope while the invitation is still live (decrypt-only,
 		// non-consuming) to read its inner welcome / return-KP split, and split
@@ -284,10 +286,10 @@ import TwoMLSPQCrypto
 		// commits stay pathless — asserted against the snapshot taken at
 		// establishment above.
 		#expect(
-			foundingPQHalfIsBlank,
+			foundingPQHalfIsPathless,
 			"founding PQ commit must omit its UpdatePath (blank node 1)")
 		#expect(
-			foundingClassicalHalfIsBlank,
+			foundingClassicalHalfIsPathless,
 			"founding classical commit must omit its UpdatePath (blank node 1)")
 	}
 
@@ -312,27 +314,20 @@ import TwoMLSPQCrypto
 	private static func treeSummary(_ label: String, _ group: MLS.RFC9420.Group?) -> String {
 		guard let group else { return "  \(label): (no group)" }
 		do {
-			let nodes = try group.tree.nodes
 			var parts: [String] = []
 			var sum = 0
-			for (i, node) in nodes.enumerated() {
-				switch node {
-				case nil:
-					parts.append("\(i)=BLANK")
-					sum += 1
-				case .leaf(let leaf):
-					let encoded = (try? leaf.mlsEncoded().count) ?? 0
-					let pub = leaf.encryptionKey.data.count
-					parts.append("\(i)=leaf(\(encoded),pub=\(pub))")
-					sum += encoded
-				case .parent(let parent):
-					let encoded = (try? parent.mlsEncoded().count) ?? 0
-					parts.append("\(i)=parent(\(encoded))")
-					sum += encoded
+			for member in group.roster {
+				guard let leaf = try group.leafNode(at: member.leaf) else {
+					continue
 				}
+				let encoded = try leaf.mlsEncoded().count
+				parts.append(
+					"\(member.leaf.value)=leaf(\(encoded),pub=\(leaf.encryptionKey.data.count))"
+				)
+				sum += encoded
 			}
 			return
-				"  \(label): nodes=\(nodes.count) sum=\(sum)  \(parts.joined(separator: " . "))"
+				"  \(label): leaves=\(parts.count) sum=\(sum)  \(parts.joined(separator: " . "))"
 		} catch {
 			return "  \(label): error \(error)"
 		}

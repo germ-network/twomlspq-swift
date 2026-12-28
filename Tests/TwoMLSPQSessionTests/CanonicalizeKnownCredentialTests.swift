@@ -43,24 +43,22 @@ import TwoMLSPQCrypto
 			provider, current: currentKey, new: newKey.signingKey)
 		let newIdentity = MLS.RFC9420.NewSigningIdentity(
 			credential: .basic(identity: newID), signatureKey: newKey.signatureKey)
-		let transition = try send.classical.committing(
+		let sent = try send.classical.commit(
 			provider, proposals: [], sign: sign, randomness: try .generate(provider),
 			lifetimeCheck: .at(SessionTestSupport.now),
 			includePath: true, framing: .publicMessage, newIdentity: newIdentity)
-		return try withTransitionHandoff(transition) { adopted, sent in
-			let commitBytes = try sent.message.mlsEncoded()
-			let advanced = try sent.takePending().apply(onto: adopted)
-			send.classical = advanced.group
-			committer.sendGroup = send
-			try committer.leafKeys.sendClassical.stage(
-				LeafKey(
-					signingKey: newKey.signingKey,
-					signatureKey: newKey.signatureKey),
-				for: newID)
-			try committer.leafKeys.sendClassical.promoted(
-				presenting: newKey.signatureKey, id: newID)
-			return commitBytes
-		}
+		let commitBytes = try sent.message.mlsEncoded()
+		let advanced = try sent.takePending().apply(onto: send.classical)
+		send.classical = advanced.group
+		committer.sendGroup = send
+		try committer.leafKeys.sendClassical.stage(
+			LeafKey(
+				signingKey: newKey.signingKey,
+				signatureKey: newKey.signatureKey),
+			for: newID)
+		try committer.leafKeys.sendClassical.promoted(
+			presenting: newKey.signatureKey, id: newID)
+		return commitBytes
 	}
 
 	/// Delivers `commitBytes` (a bare `0x00` mlsMessage staple) directly to
@@ -252,8 +250,9 @@ import TwoMLSPQCrypto
 			new: newKey.signingKey)
 		let newIdentity = MLS.RFC9420.NewSigningIdentity(
 			credential: .basic(identity: newID), signatureKey: newKey.signatureKey)
-		let (proposalMessage, _) = try moverRecv.classical.proposeUpdate(
-			provider, sign: sign, framing: .publicMessage, newIdentity: newIdentity)
+		let proposalMessage = try moverRecv.classical.proposeUpdate(
+			provider, sign: sign, framing: .publicMessage, newIdentity: newIdentity
+		).message
 		mover.recvGroup = moverRecv
 		// This session's OWN parallel key bookkeeping (`LeafKeys.swift`,
 		// separate from swift-mls's own `pendingUpdate`) also needs the
@@ -275,18 +274,16 @@ import TwoMLSPQCrypto
 		)
 
 		let currentKey = try committer.sendClassicalSigningKey()
-		let transition = try send.classical.committing(
+		let sent = try send.classical.commit(
 			provider, proposals: [.reference(ref)], proposalStore: proposalStore,
 			signingKey: currentKey, randomness: try .generate(provider),
 			lifetimeCheck: .at(SessionTestSupport.now),
 			includePath: true, framing: .publicMessage)
-		return try withTransitionHandoff(transition) { adopted, sent in
-			let commitBytes = try sent.message.mlsEncoded()
-			let advanced = try sent.takePending().apply(onto: adopted)
-			send.classical = advanced.group
-			committer.sendGroup = send
-			return commitBytes
-		}
+		let commitBytes = try sent.message.mlsEncoded()
+		let advanced = try sent.takePending().apply(onto: send.classical)
+		send.classical = advanced.group
+		committer.sendGroup = send
+		return commitBytes
 	}
 
 	/// The `mine`-arm mirror of the test above: ALICE's own leaf, in her

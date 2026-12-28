@@ -13,7 +13,7 @@ enum TwoPartyRules {
 	/// Every non-blank leaf count must be exactly two — run after every join
 	/// (both halves) and after every applied commit.
 	static func ensureTwoParty(_ group: MLS.RFC9420.Group) throws {
-		let count = group.tree.nonBlankLeaves().count
+		let count = group.roster.count
 		guard count == 2 else { throw TwoMLSError.notTwoParty(count: count) }
 	}
 

@@ -253,14 +253,14 @@ import TwoMLSPQCrypto
 		let (fixtureAlice, bob) = try RatchetTests.fullyEstablishedTurnOnBob()
 		var alice = fixtureAlice
 
-		let sneakyPQ = try #require(bob.recvGroup?.pq)
-		let transition = try sneakyPQ.committing(
+		var sneakyPQ = try #require(bob.recvGroup?.pq)
+		let sent = try sneakyPQ.commit(
 			SessionTestSupport.pqProvider, proposals: [],
 			signingKey: try bob.recvPQSigningKey(),
 			randomness: try .generate(SessionTestSupport.pqProvider),
 			lifetimeCheck: .at(SessionTestSupport.now),
 			includePath: true, framing: .publicMessage)
-		let commitBytes = try transition.takeOutput().message.mlsEncoded()
+		let commitBytes = try sent.message.mlsEncoded()
 		let sneakyFrame = Frames.encodePQRekeyUpd(commitBytes)
 
 		let sendPQEpochBefore = alice.sendGroup?.pq?.context.epoch
@@ -295,19 +295,19 @@ import TwoMLSPQCrypto
 			Issue.record("expected a publicMessage-framed Upd′")
 			return
 		}
-		let sendPQ = try #require(alice.sendGroup?.pq)
+		var sendPQ = try #require(alice.sendGroup?.pq)
 		let verified = try sendPQ.verifying(SessionTestSupport.pqProvider, proposal: updPub)
 		var proposalStore = MLS.RFC9420.ProposalStore()
 		let ref = try proposalStore.insert(verified, SessionTestSupport.pqProvider)
 
-		let transition = try sendPQ.committing(
+		let sent = try sendPQ.commit(
 			SessionTestSupport.pqProvider,
 			proposals: [.reference(ref), .proposal(.add(mallory.keyPackage.pq))],
 			proposalStore: proposalStore, signingKey: try alice.sendPQSigningKey(),
 			randomness: try .generate(SessionTestSupport.pqProvider),
 			lifetimeCheck: .at(SessionTestSupport.now), includePath: true,
 			framing: .publicMessage)
-		let commitBytes = try transition.takeOutput().message.mlsEncoded()
+		let commitBytes = try sent.message.mlsEncoded()
 		let badFrame = Frames.encodePQRekeyCommit(commitBytes)
 
 		let recvPQEpochBefore = bob.recvGroup?.pq?.context.epoch
@@ -347,7 +347,7 @@ import TwoMLSPQCrypto
 		let (freshSigningKey, freshSignatureKey) = try TwoMLSIdentity.mintSignatureKeypair()
 		var mirror = try #require(bob.recvGroup)
 		var pq = try #require(mirror.pq)
-		let (rotatingUpd, _) = try pq.proposeUpdate(
+		let rotatingUpd = try pq.proposeUpdate(
 			SessionTestSupport.pqProvider,
 			sign: MLS.RFC9420.signingClosure(
 				SessionTestSupport.pqProvider,
@@ -355,7 +355,8 @@ import TwoMLSPQCrypto
 			framing: .publicMessage,
 			newIdentity: MLS.RFC9420.NewSigningIdentity(
 				credential: .basic(identity: Data("mallory-never-approved".utf8)),
-				signatureKey: freshSignatureKey))
+				signatureKey: freshSignatureKey)
+		).message
 		mirror.pq = pq
 		bob.recvGroup = mirror
 		let forgedUpdFrame = Frames.encodePQRekeyUpd(try rotatingUpd.mlsEncoded())
@@ -376,10 +377,8 @@ import TwoMLSPQCrypto
 		// an honest round below proves the roster still converges cleanly.
 		let sendPQ = try #require(alice.sendGroup?.pq)
 		let peerEntry = try #require(
-			sendPQ.tree.nonBlankLeaves().first { $0.index != sendPQ.myLeafIndex })
-		let peerCredential = try MLS.RFC9420.LeafNode(
-			mlsEncoded: peerEntry.record.encoded
-		).credential
+			sendPQ.roster.first { $0.leaf != sendPQ.myLeafIndex })
+		let peerCredential = peerEntry.presentation.credential
 		#expect(try basicIdentifier(peerCredential) == bob.identity.clientID)
 
 		// A subsequent honest mechanical §A.5 round still completes.

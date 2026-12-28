@@ -267,7 +267,7 @@ extension TwoMLSSession {
 	/// inbound frame retriable.
 	// internal: used by Ratchet.pqRatchetBind and Rekey.pqRekeyApply
 	internal mutating func owePQBind(s: SecretBytes) throws {
-		guard var send = sendGroup, let sendPQ = send.pq else {
+		guard var send = sendGroup, var sendPQ = send.pq else {
 			throw TwoMLSError.notEstablished
 		}
 
@@ -299,7 +299,7 @@ extension TwoMLSSession {
 							componentID: codepoints.apqComponentID
 						).mlsEncoded())),
 			]
-			let transition = try sendPQ.committing(
+			let sent = try sendPQ.commit(
 				pqProvider, proposals: proposals,
 				signingKey: try sendPQSigningKey(),
 				randomness: try .generate(pqProvider),
@@ -315,21 +315,19 @@ extension TwoMLSSession {
 					}
 					return s
 				})
-			try withTransitionHandoff(transition) { adopted, sent in
-				let commitBytes = try sent.message.mlsEncoded()
-				let advanced = try sent.takePending().apply(onto: adopted)
-				send.pq = advanced.group
-				sendGroup = send
-				// The single funnel for every discharge-triggering commit on
-				// `sendGroup.pq` (`pqBootstrapJoin`/`pqRatchetBind`/
-				// `pqRekeyApply` all call this) — capture its just-advanced
-				// epoch's header key here, once, rather than at each call site.
-				try recordPQHeaderKey()
+			let commitBytes = try sent.message.mlsEncoded()
+			let advanced = try sent.takePending().apply(onto: sendPQ)
+			send.pq = advanced.group
+			sendGroup = send
+			// The single funnel for every discharge-triggering commit on
+			// `sendGroup.pq` (`pqBootstrapJoin`/`pqRatchetBind`/
+			// `pqRekeyApply` all call this) — capture its just-advanced
+			// epoch's header key here, once, rather than at each call site.
+			try recordPQHeaderKey()
 
-				owedBind = OwedBind(
-					pqCommitMessage: commitBytes, tEpoch: attestation.tEpoch,
-					pqEpoch: attestation.pqEpoch)
-			}
+			owedBind = OwedBind(
+				pqCommitMessage: commitBytes, tEpoch: attestation.tEpoch,
+				pqEpoch: attestation.pqEpoch)
 		}
 	}
 }

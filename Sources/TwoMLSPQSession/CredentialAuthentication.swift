@@ -49,10 +49,9 @@ func livePQPresentedIDs(
 	var theirs: Set<Data> = []
 	for group in [sendPQ, recvPQ] {
 		guard let group else { continue }
-		for entry in group.tree.nonBlankLeaves() {
-			let leaf = try MLS.RFC9420.LeafNode(mlsEncoded: entry.record.encoded)
-			let id = try basicIdentifier(leaf.credential)
-			if entry.index == group.myLeafIndex {
+		for entry in group.roster {
+			let id = try basicIdentifier(entry.presentation.credential)
+			if entry.leaf == group.myLeafIndex {
 				mine.insert(id)
 			} else {
 				theirs.insert(id)
